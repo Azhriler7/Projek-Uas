@@ -93,9 +93,28 @@ public class GeminiRagChatController : MonoBehaviour
         GeminiResponse res = JsonUtility.FromJson<GeminiResponse>(req.downloadHandler.text);
         string reply = res?.candidates?.FirstOrDefault()?.content?.parts?.FirstOrDefault()?.text?.Trim();
 
+        bool pointsAwarded = false;
         SetBanner("");
         if (bubble != null)
             bubble.ShowMessage(string.IsNullOrEmpty(reply) ? "Coba tanya lagi ya!" : reply);
+
+        // Award RAG chat points once per successful reply (avoid double-award)
+        if (!pointsAwarded && !string.IsNullOrEmpty(reply))
+        {
+            pointsAwarded = true;
+            AwardRagPoints(5);
+        }
+    }
+
+    // Points integration helpers (call NotifyScanSuccess once per verified scan)
+    private void AwardRagPoints(int amount)
+    {
+        LocalPointsManager.Instance?.AwardRagChatPoints(amount);
+    }
+
+    public void NotifyScanSuccess(int amount = 10)
+    {
+        LocalPointsManager.Instance?.AwardScanPoints(amount);
     }
 
     private void SetBanner(string text)
