@@ -6,63 +6,51 @@ using UnityEngine.UI;
 public class ArHudController : MonoBehaviour
 {
     [SerializeField] private Button backButton;
+    [SerializeField] private TMP_Text statusBadgeText;
     [SerializeField] private TMP_Text pointsText;
     [SerializeField] private string mainMenuSceneName = "02_MainMenu";
 
-    private LocalPointsManager _points;
-
+    // Lifecycle
     private void Awake()
     {
         if (backButton != null)
         {
-            backButton.onClick.AddListener(OnBackClicked);
+            backButton.onClick.AddListener(ReturnToMainMenu);
         }
     }
 
-    private void Start()
+    private void OnEnable()
     {
-        _points = LocalPointsManager.Instance != null
-            ? LocalPointsManager.Instance
-            : FindObjectOfType<LocalPointsManager>();
-
-        if (_points != null)
-        {
-            _points.OnPointsChanged += RefreshPoints;
-        }
-
         RefreshPoints();
     }
 
-    private void OnDestroy()
-    {
-        if (_points != null)
-        {
-            _points.OnPointsChanged -= RefreshPoints;
-        }
-    }
-
+    // HudUpdates
     public void RefreshPoints()
     {
-        if (pointsText == null)
+        int todayPoints = 0;
+        LocalPointsManager pm = FindObjectOfType<LocalPointsManager>();
+        if (pm != null)
         {
-            return;
+            todayPoints = pm.TodayPoints;
         }
 
-        pointsText.enableWordWrapping = false;
-        int value = _points != null ? _points.TodayPoints : 0;
-        pointsText.text = $"{value} Poin";
+        if (pointsText != null)
+        {
+            pointsText.text = $"{todayPoints} Poin";
+        }
     }
 
-    private void OnBackClicked()
+    public void SetStatus(string status)
     {
-        if (string.IsNullOrWhiteSpace(mainMenuSceneName) || !Application.CanStreamedLevelBeLoaded(mainMenuSceneName))
+        if (statusBadgeText != null)
         {
-            Debug.LogError(
-                $"[ArHudController] Scene '{mainMenuSceneName}' is not found in Build Settings. " +
-                "Please add it via File > Build Settings.");
-            return;
+            statusBadgeText.text = status;
         }
+    }
 
-        SceneManager.LoadSceneAsync(mainMenuSceneName);
+    // Navigation
+    public void ReturnToMainMenu()
+    {
+        SceneManager.LoadScene(mainMenuSceneName);
     }
 }

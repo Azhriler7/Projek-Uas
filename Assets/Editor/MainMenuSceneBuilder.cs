@@ -19,12 +19,12 @@ public static class MainMenuSceneBuilder
     private const string PillSpritePath = SpriteFolder + "/CoolPill.png";
     private const string PillBorderSpritePath = SpriteFolder + "/CoolPillBorder.png";
     private const string CircleSpritePath = SpriteFolder + "/CoolCircle.png";
+    private const string CircleBorderSpritePath = SpriteFolder + "/CoolCircleBorder.png";
 
     private const float HeaderHeight = 136f;
-    private const float PagesBottomPad = 220f;
+    private const float PagesBottomPad = 210f;
     private const float SidePadding = 44f;
 
-    // Cool bone palette (no yellowish cream)
     private static readonly Color BgCoolBone = HexColor("#F1F3F5");
     private static readonly Color CardSurface = HexColor("#FFFFFF");
     private static readonly Color CardBorder = HexColor("#D5DCE2");
@@ -37,16 +37,13 @@ public static class MainMenuSceneBuilder
     private static readonly Color TrackCool = HexColor("#E4E8EC");
     private static readonly Color ShadowCool = new Color(0.118f, 0.149f, 0.137f, 0.08f);
 
-    // Mascot accent palette (used sparingly for contrast)
     private static readonly Color DaunMuda = HexColor("#7BAA48");
     private static readonly Color BatangTunas = HexColor("#689839");
     private static readonly Color Syal = HexColor("#528449");
     private static readonly Color LipatanSyal = HexColor("#45713B");
     private static readonly Color Ransel = HexColor("#51854D");
-    private static readonly Color BuluUtama = HexColor("#9F958B");
     private static readonly Color BelangEkor = HexColor("#594E46");
     private static readonly Color Pipi = HexColor("#FFF2DB");
-    private static readonly Color Moncong = HexColor("#F5E6CE");
 
     private static TMP_FontAsset _font;
     private static Sprite _cardSprite;
@@ -54,7 +51,9 @@ public static class MainMenuSceneBuilder
     private static Sprite _pillSprite;
     private static Sprite _pillBorderSprite;
     private static Sprite _circleSprite;
+    private static Sprite _circleBorderSprite;
 
+    // BuildMainMenuScene
     [MenuItem("Tools/EcoSort/Build 02_MainMenu")]
     public static void BuildMainMenuScene()
     {
@@ -76,13 +75,13 @@ public static class MainMenuSceneBuilder
         _cardBorderSprite = EnsureRoundedRectSprite(CardBorderSpritePath, 128, 128, 24, 2f);
         _pillSprite = EnsurePillSprite(PillSpritePath, 128, 64, 0f);
         _pillBorderSprite = EnsurePillSprite(PillBorderSpritePath, 128, 64, 2f);
-        _circleSprite = EnsureCircleSprite(CircleSpritePath, 128);
+        _circleSprite = EnsureCircleSprite(CircleSpritePath, 128, 0f);
+        _circleBorderSprite = EnsureCircleSprite(CircleBorderSpritePath, 128, 3f);
 
         ConfigureMainCamera();
         EnsureEventSystem();
         EnsurePointsManager();
 
-        // Full clean rebuild of MainMenuCanvas
         GameObject existingCanvas = GameObject.Find("MainMenuCanvas");
         if (existingCanvas != null)
         {
@@ -104,84 +103,69 @@ public static class MainMenuSceneBuilder
         pagesRect.offsetMin = new Vector2(0f, PagesBottomPad);
         pagesRect.offsetMax = new Vector2(0f, -HeaderHeight);
 
-        var interactiveCards = new List<Button>();
-
-        (GameObject pageHomepage, CanvasGroup homeCg, RectTransform homeRt, Button startArCta, MainMenuController.CaseChipEntry[] caseChips) =
-            BuildHomepage(pagesRoot.transform, interactiveCards);
+        (GameObject pageHomepage, CanvasGroup homeCg, RectTransform homeRt, RectTransform mascotSlotRect, TMP_Text speechBubbleText, TMP_Text statDate, TMP_Text statToday, TMP_Text statTotal, Button startArCta) =
+            BuildHomepage(pagesRoot.transform);
         (GameObject pagePanduan, CanvasGroup panduanCg, RectTransform panduanRt, MainMenuController.FilterChip[] guideFilters, MainMenuController.GuideCardEntry[] guideCards, RectTransform panduanContent) =
-            BuildPanduanPage(pagesRoot.transform, interactiveCards);
-        (GameObject pageStatistik, CanvasGroup statCg, RectTransform statRt, TMP_Text statDate, TMP_Text statToday, TMP_Text statCap, TMP_Text statTotal) =
-            BuildStatistikPage(pagesRoot.transform, interactiveCards);
+            BuildPanduanPage(pagesRoot.transform);
 
-        // Temporarily keep all pages active while forcing layout rebuilds
         pageHomepage.SetActive(true);
         pagePanduan.SetActive(true);
-        pageStatistik.SetActive(true);
 
-        (GameObject toastBanner, TMP_Text toastText) = BuildToastBanner(safeAreaObj.transform);
-        (GameObject pillBarObj, MainMenuController.NavTab[] navTabs, RectTransform activeTabPill, Button arButton) =
-            BuildFloatingPillBar(safeAreaObj.transform);
+        (GameObject navContainer, MainMenuController.NavTab[] navTabs, RectTransform activeTabPill, Button arButton) =
+            BuildBottomNavigation(safeAreaObj.transform);
         (GameObject loadingOverlay, CanvasGroup loadingCg, RectTransform loadingIcon, Slider loadingSlider, Image loadingFill, TMP_Text loadingStatus) =
             BuildLoadingOverlay(canvasObj.transform);
 
-        ForceRebuildHierarchy(safeAreaRect, pagesRect, homeRt, panduanRt, statRt, panduanContent, pillBarObj.GetComponent<RectTransform>());
+        ForceRebuildHierarchy(safeAreaRect, pagesRect, homeRt, panduanRt, panduanContent, navContainer.GetComponent<RectTransform>());
 
-        // Align initial active indicator over Home tab
         if (navTabs.Length > 0 && navTabs[0].button != null)
         {
             RectTransform homeTabRect = navTabs[0].button.GetComponent<RectTransform>();
             Vector3 localPos = activeTabPill.parent.InverseTransformPoint(homeTabRect.position);
-            activeTabPill.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(120f, homeTabRect.rect.width));
+            activeTabPill.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(140f, homeTabRect.rect.width));
             activeTabPill.anchoredPosition = new Vector2(localPos.x, 0f);
         }
 
-        // Only Page_Homepage active by default
         pageHomepage.SetActive(true);
         pagePanduan.SetActive(false);
-        pageStatistik.SetActive(false);
 
         WireController(
             canvasObj,
             pageHomepage, homeCg, homeRt,
             pagePanduan, panduanCg, panduanRt,
-            pageStatistik, statCg, statRt,
+            mascotSlotRect, speechBubbleText,
             navTabs, activeTabPill, arButton,
-            headerPointsText,
-            startArCta, caseChips, interactiveCards.ToArray(),
+            headerPointsText, startArCta,
             guideFilters, guideCards, panduanContent,
-            statDate, statToday, statCap, statTotal,
-            toastBanner, toastText,
+            statDate, statToday, statTotal,
             loadingOverlay, loadingCg, loadingIcon, loadingSlider, loadingFill, loadingStatus);
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         AssetDatabase.SaveAssets();
 
-        Debug.Log("[MainMenuSceneBuilder] Built and saved 02_MainMenu (cool bone + FloatingPillBar).");
+        Debug.Log("[MainMenuSceneBuilder] Built and saved 02_MainMenu.");
     }
 
-    // Force deterministic layout calculation before saving scene
+    // ForceRebuildHierarchy
     private static void ForceRebuildHierarchy(
         RectTransform safeAreaRect,
         RectTransform pagesRect,
         RectTransform homeRt,
         RectTransform panduanRt,
-        RectTransform statRt,
         RectTransform panduanContent,
-        RectTransform pillBarRect)
+        RectTransform navRect)
     {
         Canvas.ForceUpdateCanvases();
 
         RebuildAllCardsUnder(homeRt);
         RebuildAllCardsUnder(panduanRt);
-        RebuildAllCardsUnder(statRt);
 
         if (panduanContent != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panduanContent);
         if (homeRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(homeRt);
         if (panduanRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panduanRt);
-        if (statRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(statRt);
         if (pagesRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(pagesRect);
-        if (pillBarRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(pillBarRect);
+        if (navRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(navRect);
         if (safeAreaRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(safeAreaRect);
 
         Canvas.ForceUpdateCanvases();
@@ -197,7 +181,7 @@ public static class MainMenuSceneBuilder
         }
     }
 
-    // Camera, EventSystem, PointsManager, Canvas setup
+    // SceneSetup
     private static void ConfigureMainCamera()
     {
         Camera cam = Camera.main;
@@ -272,7 +256,7 @@ public static class MainMenuSceneBuilder
         return obj;
     }
 
-    // TopHeader (height 136, #F8F9FA, divider #E1E6EB)
+    // BuildTopHeader
     private static TMP_Text BuildTopHeader(Transform parent)
     {
         GameObject header = CreateObject("TopHeader", parent);
@@ -296,7 +280,6 @@ public static class MainMenuSceneBuilder
         hlg.childForceExpandWidth = false;
         hlg.childForceExpandHeight = false;
 
-        // Bottom hairline divider (ignored by HLG)
         GameObject divider = CreateObject("BottomDivider", header.transform);
         divider.AddComponent<LayoutElement>().ignoreLayout = true;
         RectTransform dr = divider.GetComponent<RectTransform>();
@@ -308,10 +291,8 @@ public static class MainMenuSceneBuilder
         di.color = HeaderDivider;
         di.raycastTarget = false;
 
-        // Left brand block
         GameObject brand = CreateObject("BrandBlock", header.transform);
-        LayoutElement brandLe = brand.AddComponent<LayoutElement>();
-        brandLe.flexibleWidth = 1f;
+        brand.AddComponent<LayoutElement>().flexibleWidth = 1f;
         VerticalLayoutGroup bVlg = brand.AddComponent<VerticalLayoutGroup>();
         bVlg.spacing = 4f;
         bVlg.childAlignment = TextAnchor.MiddleLeft;
@@ -324,12 +305,11 @@ public static class MainMenuSceneBuilder
         title.characterSpacing = 4f;
         CreateText("Subtitle", brand.transform, "Asisten Pilah Kampus", 22f, FontStyles.Normal, TextSecondary, TextAlignmentOptions.MidlineLeft, false);
 
-        // Right points pill (#E7EFE9 / #2F5A36)
         GameObject pill = CreateObject("PointsBadge", header.transform);
         LayoutElement pillLe = pill.AddComponent<LayoutElement>();
-        pillLe.preferredWidth = 176f;
+        pillLe.preferredWidth = 180f;
         pillLe.preferredHeight = 56f;
-        pillLe.minWidth = 156f;
+        pillLe.minWidth = 160f;
 
         Image pillBg = pill.AddComponent<Image>();
         pillBg.sprite = _pillSprite;
@@ -344,214 +324,144 @@ public static class MainMenuSceneBuilder
         return pText;
     }
 
-    // Page_Homepage
-    private static (GameObject page, CanvasGroup cg, RectTransform rt, Button startArCta, MainMenuController.CaseChipEntry[] caseChips)
-        BuildHomepage(Transform parent, List<Button> interactiveCards)
+    // BuildHomepage
+    private static (GameObject page, CanvasGroup cg, RectTransform rt, RectTransform mascotSlotRect, TMP_Text speechBubbleText, TMP_Text statDate, TMP_Text statToday, TMP_Text statTotal, Button startArCta)
+        BuildHomepage(Transform parent)
     {
         GameObject page = CreateFullStretchObject("Page_Homepage", parent);
         CanvasGroup cg = page.AddComponent<CanvasGroup>();
         RectTransform rt = page.GetComponent<RectTransform>();
 
-        RectTransform content = CreateVerticalScrollView("HomepageScroll", page.transform, 0f, 0f, 22f, 28, 28);
+        RectTransform content = CreateVerticalScrollView("HomepageScroll", page.transform, 0f, 0f, 24f, 28, 28);
 
-        // Card 1: Greeting + local RAG status
-        GameObject heroCard = CreateLayoutCard("GreetingCard", content, CardSurface, CardBorder, 28, 12);
-        interactiveCards.Add(AddCardPressTarget(heroCard));
+        (RectTransform mascotSlotRect, TMP_Text speechBubbleText) = BuildMascotIdleCard(content);
+        (TMP_Text statDate, TMP_Text statToday, TMP_Text statTotal) = BuildStatsSummaryCard(content);
 
-        // Subtle status pill inside card
-        GameObject statusRow = CreateObject("RagStatusRow", heroCard.transform);
-        LayoutElement srLe = statusRow.AddComponent<LayoutElement>();
-        srLe.preferredHeight = 44f;
-        srLe.minHeight = 44f;
-        HorizontalLayoutGroup srHlg = statusRow.AddComponent<HorizontalLayoutGroup>();
-        srHlg.childAlignment = TextAnchor.MiddleLeft;
-        srHlg.childControlWidth = false;
-        srHlg.childControlHeight = false;
-        srHlg.childForceExpandWidth = false;
-        srHlg.childForceExpandHeight = false;
-
-        GameObject statusPill = CreateObject("RagStatusPill", statusRow.transform);
-        statusPill.GetComponent<RectTransform>().sizeDelta = new Vector2(268f, 44f);
-        Image spBg = statusPill.AddComponent<Image>();
-        spBg.sprite = _pillSprite;
-        spBg.type = Image.Type.Sliced;
-        spBg.pixelsPerUnitMultiplier = 64f / 44f;
-        spBg.color = BadgeBgGreen;
-        spBg.raycastTarget = false;
-
-        HorizontalLayoutGroup spHlg = statusPill.AddComponent<HorizontalLayoutGroup>();
-        spHlg.padding = new RectOffset(20, 20, 0, 0);
-        spHlg.spacing = 10f;
-        spHlg.childAlignment = TextAnchor.MiddleLeft;
-        spHlg.childControlWidth = false;
-        spHlg.childControlHeight = false;
-        spHlg.childForceExpandWidth = false;
-        spHlg.childForceExpandHeight = false;
-
-        GameObject statusDot = CreateObject("Dot", statusPill.transform);
-        statusDot.GetComponent<RectTransform>().sizeDelta = new Vector2(12f, 12f);
-        LayoutElement sdLe = statusDot.AddComponent<LayoutElement>();
-        sdLe.preferredWidth = 12f;
-        sdLe.preferredHeight = 12f;
-        Image sdImg = statusDot.AddComponent<Image>();
-        sdImg.sprite = _circleSprite;
-        sdImg.color = DaunMuda;
-        sdImg.raycastTarget = false;
-
-        TMP_Text statusLabel = CreateText("Label", statusPill.transform, "RAG Lokal Aktif", 21f, FontStyles.Bold, BadgeTextGreen, TextAlignmentOptions.MidlineLeft, false);
-        statusLabel.rectTransform.sizeDelta = new Vector2(statusLabel.preferredWidth + 8f, 34f);
-
-        CreateText("GreetingTitle", heroCard.transform, "Halo, Pejuang Pilah", 44f, FontStyles.Bold, TextPrimary, TextAlignmentOptions.MidlineLeft, true);
-        CreateText("GreetingSubtitle", heroCard.transform, "Bingung memilah sampah di kampus? Scan objek atau tanyakan langsung ke maskot AR.", 25f, FontStyles.Normal, TextSecondary, TextAlignmentOptions.MidlineLeft, true);
-
-        // Card 2: Subtle mascot preview slot
-        BuildMascotCard(content, interactiveCards);
-
-        // Card 3: 3 Ambiguous case chips
-        GameObject caseCard = CreateLayoutCard("AmbiguousCasesCard", content, CardSurface, CardBorder, 28, 16);
-        CreateText("SectionLabel", caseCard.transform, "Contoh kasus ambigu", 26f, FontStyles.Bold, TextPrimary, TextAlignmentOptions.MidlineLeft, false);
-        CreateText("SectionHint", caseCard.transform, "Pilih salah satu untuk melihat aturan pilah & jebakan kontaminasi.", 23f, FontStyles.Normal, TextSecondary, TextAlignmentOptions.MidlineLeft, true);
-
-        GameObject chipsRow = CreateObject("ChipsRow", caseCard.transform);
-        HorizontalLayoutGroup chlg = chipsRow.AddComponent<HorizontalLayoutGroup>();
-        chlg.spacing = 12f;
-        chlg.childAlignment = TextAnchor.MiddleCenter;
-        chlg.childControlWidth = true;
-        chlg.childControlHeight = true;
-        chlg.childForceExpandWidth = true;
-        chlg.childForceExpandHeight = false;
-
-        var specs = new (string name, string category, string hint, Color dotColor)[]
-        {
-            ("Cup kopi", "Anorganik", "Cup kopi: bilas dulu, pisahkan tutup & sedotan", Ransel),
-            ("Kardus minyak", "Anorganik", "Kardus berminyak rawan kontaminasi kertas", BelangEkor),
-            ("Baterai", "B3", "Baterai bekas wajib masuk drop box B3", Syal)
-        };
-
-        var caseChips = new MainMenuController.CaseChipEntry[specs.Length];
-        for (int i = 0; i < specs.Length; i++)
-        {
-            var s = specs[i];
-            Button btn = CreateCaseChip(chipsRow.transform, s.name, s.dotColor);
-            caseChips[i] = new MainMenuController.CaseChipEntry
-            {
-                caseName = s.name,
-                targetCategory = s.category,
-                hintMessage = s.hint,
-                button = btn
-            };
-        }
-
-        // 1 Primary CTA: Mulai AR & Scan
-        Button ctaBtn = CreatePillButton("StartArCtaButton", content, "Mulai AR & Scan", BatangTunas, LipatanSyal, Pipi, 30f, 94f);
+        Button ctaBtn = CreatePillButton("StartArCtaButton", content, "Mulai AR & Scan", BatangTunas, LipatanSyal, Pipi, 30f, 96f);
         LayoutElement ctaLe = ctaBtn.gameObject.AddComponent<LayoutElement>();
-        ctaLe.preferredHeight = 94f;
-        ctaLe.minHeight = 94f;
+        ctaLe.preferredHeight = 96f;
+        ctaLe.minHeight = 96f;
 
-        return (page, cg, rt, ctaBtn, caseChips);
+        return (page, cg, rt, mascotSlotRect, speechBubbleText, statDate, statToday, statTotal, ctaBtn);
     }
 
-    private static void BuildMascotCard(Transform parent, List<Button> interactiveCards)
+    // BuildMascotIdleCard
+    private static (RectTransform mascotSlotRect, TMP_Text speechBubbleText) BuildMascotIdleCard(Transform parent)
     {
-        GameObject card = CreateLayoutCard("MascotSlotCard", parent, CardSurface, CardBorder, 28, 12);
-        interactiveCards.Add(AddCardPressTarget(card));
+        GameObject card = CreateLayoutCard("MascotIdleCard", parent, CardSurface, CardBorder, 28, 16);
 
-        GameObject slotWrap = CreateObject("MascotSlot", card.transform);
-        LayoutElement slotLe = slotWrap.AddComponent<LayoutElement>();
-        slotLe.preferredHeight = 280f;
-        slotLe.minHeight = 280f;
+        GameObject stage = CreateObject("MascotStage", card.transform);
+        LayoutElement stageLe = stage.AddComponent<LayoutElement>();
+        stageLe.preferredHeight = 360f;
+        stageLe.minHeight = 360f;
 
-        GameObject backdrop = CreateObject("BackdropCircle", slotWrap.transform);
+        GameObject backdrop = CreateObject("BackdropCircle", stage.transform);
         RectTransform br = backdrop.GetComponent<RectTransform>();
         br.anchorMin = new Vector2(0.5f, 0.5f);
         br.anchorMax = new Vector2(0.5f, 0.5f);
-        br.sizeDelta = new Vector2(240f, 240f);
+        br.anchoredPosition = new Vector2(0f, -24f);
+        br.sizeDelta = new Vector2(260f, 260f);
         Image bi = backdrop.AddComponent<Image>();
         bi.sprite = _circleSprite;
         bi.color = BadgeBgGreen;
         bi.raycastTarget = false;
 
-        Sprite mascotSprite = FindMascotSprite();
-        GameObject imgObj = CreateObject("MascotImage", slotWrap.transform);
-        RectTransform ir = imgObj.GetComponent<RectTransform>();
-        ir.anchorMin = new Vector2(0.5f, 0.5f);
-        ir.anchorMax = new Vector2(0.5f, 0.5f);
-        ir.sizeDelta = new Vector2(256f, 256f);
-        Image img = imgObj.AddComponent<Image>();
-        img.preserveAspect = true;
-        img.raycastTarget = false;
+        GameObject mascotSlot = CreateObject("MascotSlot", stage.transform);
+        RectTransform slotRt = mascotSlot.GetComponent<RectTransform>();
+        slotRt.anchorMin = new Vector2(0.5f, 0.5f);
+        slotRt.anchorMax = new Vector2(0.5f, 0.5f);
+        slotRt.anchoredPosition = new Vector2(0f, -24f);
+        slotRt.sizeDelta = new Vector2(240f, 240f);
 
-        if (mascotSprite != null)
-        {
-            img.sprite = mascotSprite;
-            img.color = Color.white;
-        }
-        else
-        {
-            img.enabled = false;
-            TMP_Text ph = CreateText("Placeholder", slotWrap.transform, "MASKOT AR", 24f, FontStyles.Bold, BuluUtama, TextAlignmentOptions.Center, false);
-            ph.characterSpacing = 5f;
-            StretchFull(ph.rectTransform);
-        }
+        GameObject bubble = CreateObject("SpeechBubble", stage.transform);
+        RectTransform bubRt = bubble.GetComponent<RectTransform>();
+        bubRt.anchorMin = new Vector2(0.5f, 1f);
+        bubRt.anchorMax = new Vector2(0.5f, 1f);
+        bubRt.pivot = new Vector2(0.5f, 1f);
+        bubRt.anchoredPosition = new Vector2(110f, -6f);
+        bubRt.sizeDelta = new Vector2(172f, 58f);
 
-        CreateText("MascotCaption", card.transform, "Asisten visual siap memandu di mode AR.", 22f, FontStyles.Normal, TextSecondary, TextAlignmentOptions.Center, true);
+        Image bubBg = bubble.AddComponent<Image>();
+        bubBg.sprite = _pillSprite;
+        bubBg.type = Image.Type.Sliced;
+        bubBg.pixelsPerUnitMultiplier = 64f / 58f;
+        bubBg.color = CardSurface;
+        bubBg.raycastTarget = false;
+
+        AddIgnoreLayoutBorder(bubble.transform, _pillBorderSprite, BatangTunas, 64f / 58f);
+
+        TMP_Text bubbleText = CreateText("SpeechBubbleText", bubble.transform, "Haloo", 25f, FontStyles.Bold, TextPrimary, TextAlignmentOptions.Center, false);
+        StretchFull(bubbleText.rectTransform, 16f, 0f);
+
+        return (slotRt, bubbleText);
     }
 
-    private static Button CreateCaseChip(Transform parent, string labelText, Color dotColor)
+    // BuildStatsSummaryCard
+    private static (TMP_Text dateText, TMP_Text todayText, TMP_Text totalText) BuildStatsSummaryCard(Transform parent)
     {
-        GameObject chip = CreateObject($"Case_{labelText.Replace(" ", "")}", parent);
-        LayoutElement le = chip.AddComponent<LayoutElement>();
-        le.flexibleWidth = 1f;
-        le.preferredHeight = 72f;
-        le.minHeight = 72f;
+        GameObject card = CreateLayoutCard("StatsSummaryCard", parent, CardSurface, CardBorder, 28, 18);
 
-        Image bg = chip.AddComponent<Image>();
+        TMP_Text title = CreateText("CardTitle", card.transform, "Ringkasan Poin", 26f, FontStyles.Bold, TextPrimary, TextAlignmentOptions.MidlineLeft, false);
+        title.gameObject.AddComponent<LayoutElement>().preferredHeight = 36f;
+
+        GameObject row = CreateObject("MetricsRow", card.transform);
+        LayoutElement rowLe = row.AddComponent<LayoutElement>();
+        rowLe.preferredHeight = 128f;
+        rowLe.minHeight = 128f;
+
+        HorizontalLayoutGroup hlg = row.AddComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 14f;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+        hlg.childControlWidth = true;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = true;
+        hlg.childForceExpandHeight = true;
+
+        TMP_Text dateVal = CreateMetricBox(row.transform, "Metric_Tanggal", "TANGGAL HARI INI", "-", TextPrimary, 24f);
+        TMP_Text todayVal = CreateMetricBox(row.transform, "Metric_PoinHariIni", "POIN HARI INI", "0", BatangTunas, 36f);
+        TMP_Text totalVal = CreateMetricBox(row.transform, "Metric_TotalPoin", "TOTAL POIN", "0", BadgeTextGreen, 36f);
+
+        return (dateVal, todayVal, totalVal);
+    }
+
+    private static TMP_Text CreateMetricBox(Transform parent, string name, string labelStr, string valueStr, Color valueColor, float valueSize)
+    {
+        GameObject box = CreateObject(name, parent);
+        Image bg = box.AddComponent<Image>();
         bg.sprite = _cardSprite;
         bg.type = Image.Type.Sliced;
         bg.color = BgCoolBone;
-        bg.raycastTarget = true;
+        bg.raycastTarget = false;
 
-        AddIgnoreLayoutBorder(chip.transform, _cardBorderSprite, CardBorder);
+        AddIgnoreLayoutBorder(box.transform, _cardBorderSprite, CardBorder, 1f);
 
-        HorizontalLayoutGroup hlg = chip.AddComponent<HorizontalLayoutGroup>();
-        hlg.padding = new RectOffset(14, 14, 10, 10);
-        hlg.spacing = 8f;
-        hlg.childAlignment = TextAnchor.MiddleCenter;
-        hlg.childControlWidth = false;
-        hlg.childControlHeight = false;
-        hlg.childForceExpandWidth = false;
-        hlg.childForceExpandHeight = false;
+        VerticalLayoutGroup vlg = box.AddComponent<VerticalLayoutGroup>();
+        vlg.padding = new RectOffset(14, 14, 16, 16);
+        vlg.spacing = 8f;
+        vlg.childAlignment = TextAnchor.MiddleCenter;
+        vlg.childControlWidth = true;
+        vlg.childControlHeight = true;
+        vlg.childForceExpandWidth = true;
+        vlg.childForceExpandHeight = false;
 
-        GameObject dot = CreateObject("Dot", chip.transform);
-        dot.GetComponent<RectTransform>().sizeDelta = new Vector2(10f, 10f);
-        Image di = dot.AddComponent<Image>();
-        di.sprite = _circleSprite;
-        di.color = dotColor;
-        di.raycastTarget = false;
+        TMP_Text label = CreateText("Label", box.transform, labelStr, 17f, FontStyles.Bold, TextSecondary, TextAlignmentOptions.Center, true);
+        label.characterSpacing = 1f;
+        TMP_Text value = CreateText("Value", box.transform, valueStr, valueSize, FontStyles.Bold, valueColor, TextAlignmentOptions.Center, false);
+        value.enableAutoSizing = true;
+        value.fontSizeMin = 18f;
+        value.fontSizeMax = valueSize;
 
-        TMP_Text label = CreateText("Label", chip.transform, labelText, 21f, FontStyles.Bold, TextPrimary, TextAlignmentOptions.Center, false);
-        label.rectTransform.sizeDelta = new Vector2(180f, 34f);
-
-        // Fit width dynamically via LayoutElement preferred width
-        LayoutElement textLe = label.gameObject.AddComponent<LayoutElement>();
-        textLe.preferredWidth = label.preferredWidth + 4f;
-        textLe.preferredHeight = 34f;
-
-        Button btn = chip.AddComponent<Button>();
-        btn.transition = Selectable.Transition.None;
-        btn.targetGraphic = bg;
-        return btn;
+        return value;
     }
 
-    // Page_Panduan
+    // BuildPanduanPage
     private static (GameObject page, CanvasGroup cg, RectTransform rt, MainMenuController.FilterChip[] filters, MainMenuController.GuideCardEntry[] cards, RectTransform content)
-        BuildPanduanPage(Transform parent, List<Button> interactiveCards)
+        BuildPanduanPage(Transform parent)
     {
         GameObject page = CreateFullStretchObject("Page_Panduan", parent);
         CanvasGroup cg = page.AddComponent<CanvasGroup>();
         RectTransform rt = page.GetComponent<RectTransform>();
 
-        // Non-scrolling header section
         GameObject headerBox = CreateObject("PanduanHeader", page.transform);
         RectTransform hbr = headerBox.GetComponent<RectTransform>();
         hbr.anchorMin = new Vector2(0f, 1f);
@@ -594,10 +504,8 @@ public static class MainMenuSceneBuilder
         {
             ("Organik", "ATURAN", "Sisa Makanan & Daun", "Masukkan sampah mudah terurai seperti sisa makanan, kulit buah, dan daun kering ke tong Organik.", BatangTunas, false),
             ("Organik", "JEBAKAN", "Pembungkus & Tusuk Gigi", "Hindari tisu basah, kantong plastik, dan tusuk gigi di dalam tong Organik karena menghambat proses kompos.", BelangEkor, true),
-
             ("Anorganik", "ATURAN", "Botol PET & Kaleng Bersih", "Kosongkan sisa minuman, bilas singkat, lalu remukkan agar hemat ruang di tong daur ulang Anorganik.", Ransel, false),
-            ("Anorganik", "JEBAKAN", "Cup Kopi & Kardus Minyak", "Cup kopi berlapis plastik dan kardus berminyak sering mengontaminasi kertas daur ulang. Bersihkan atau pisahkan dulu.", BelangEkor, true),
-
+            ("Anorganik", "JEBAKAN", "Kemasan Berminyak", "Kemasan berlapis plastik atau berminyak sering mengontaminasi kertas daur ulang. Bersihkan atau pisahkan dulu.", BelangEkor, true),
             ("B3", "ATURAN", "Baterai & Lampu Bekas", "Kumpulkan baterai bekas, lampu neon, dan komponen elektronik kecil secara kering di drop box B3 kampus.", Syal, false),
             ("B3", "JEBAKAN", "Obat & Kemasan Aerosol", "Jangan membuang obat kadaluarsa atau kaleng bertekanan ke tong biasa karena berisiko mencemari tanah dan air.", BelangEkor, true)
         };
@@ -610,9 +518,7 @@ public static class MainMenuSceneBuilder
             Color bodyColor = item.isTrap ? TextPrimary : TextSecondary;
 
             GameObject card = CreateLayoutCard($"Guide_{item.title.Replace(" ", "")}", content, surface, CardBorder, 28, 10);
-            interactiveCards.Add(AddCardPressTarget(card));
 
-            // Badge row
             GameObject badgeRow = CreateObject("BadgeRow", card.transform);
             LayoutElement brLe = badgeRow.AddComponent<LayoutElement>();
             brLe.preferredHeight = 38f;
@@ -645,109 +551,59 @@ public static class MainMenuSceneBuilder
         return (page, cg, rt, filters, cards, content);
     }
 
-    // Page_Statistik (ONLY 3 clean cards, NO chart, NO history)
-    private static (GameObject page, CanvasGroup cg, RectTransform rt, TMP_Text dateText, TMP_Text todayText, TMP_Text capText, TMP_Text totalText)
-        BuildStatistikPage(Transform parent, List<Button> interactiveCards)
+    // BuildBottomNavigation
+    private static (GameObject container, MainMenuController.NavTab[] tabs, RectTransform activePill, Button arButton)
+        BuildBottomNavigation(Transform parent)
     {
-        GameObject page = CreateFullStretchObject("Page_Statistik", parent);
-        CanvasGroup cg = page.AddComponent<CanvasGroup>();
-        RectTransform rt = page.GetComponent<RectTransform>();
+        GameObject container = CreateObject("BottomNavContainer", parent);
+        RectTransform cr = container.GetComponent<RectTransform>();
+        cr.anchorMin = new Vector2(0.5f, 0f);
+        cr.anchorMax = new Vector2(0.5f, 0f);
+        cr.pivot = new Vector2(0.5f, 0f);
+        cr.anchoredPosition = new Vector2(0f, 36f);
+        cr.sizeDelta = new Vector2(960f, 124f);
 
-        VerticalLayoutGroup pVlg = page.AddComponent<VerticalLayoutGroup>();
-        pVlg.padding = new RectOffset((int)SidePadding, (int)SidePadding, 28, 28);
-        pVlg.spacing = 20f;
-        pVlg.childAlignment = TextAnchor.UpperCenter;
-        pVlg.childControlWidth = true;
-        pVlg.childControlHeight = true;
-        pVlg.childForceExpandWidth = true;
-        pVlg.childForceExpandHeight = false;
+        HorizontalLayoutGroup rootHlg = container.AddComponent<HorizontalLayoutGroup>();
+        rootHlg.spacing = 24f;
+        rootHlg.childAlignment = TextAnchor.MiddleCenter;
+        rootHlg.childControlWidth = true;
+        rootHlg.childControlHeight = true;
+        rootHlg.childForceExpandWidth = false;
+        rootHlg.childForceExpandHeight = false;
 
-        GameObject headerBox = CreateObject("StatHeader", page.transform);
-        VerticalLayoutGroup hVlg = headerBox.AddComponent<VerticalLayoutGroup>();
-        hVlg.spacing = 8f;
-        hVlg.childControlWidth = true;
-        hVlg.childControlHeight = true;
-        hVlg.childForceExpandWidth = true;
-        hVlg.childForceExpandHeight = false;
+        GameObject dockWrap = CreateObject("NavDockWrap", container.transform);
+        LayoutElement dockWrapLe = dockWrap.AddComponent<LayoutElement>();
+        dockWrapLe.flexibleWidth = 1f;
+        dockWrapLe.preferredHeight = 112f;
+        dockWrapLe.minHeight = 112f;
 
-        CreateText("SectionTitle", headerBox.transform, "Statistik Poin", 42f, FontStyles.Bold, TextPrimary, TextAlignmentOptions.MidlineLeft, false);
-        CreateText("SectionSubtitle", headerBox.transform, "Ringkasan poin tersimpan di perangkat", 24f, FontStyles.Normal, TextSecondary, TextAlignmentOptions.MidlineLeft, true);
+        GameObject dockShadow = CreateFullStretchObject("DockShadow", dockWrap.transform);
+        dockShadow.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -6f);
+        Image dsImg = dockShadow.AddComponent<Image>();
+        dsImg.sprite = _pillSprite;
+        dsImg.type = Image.Type.Sliced;
+        dsImg.pixelsPerUnitMultiplier = 64f / 112f;
+        dsImg.color = ShadowCool;
+        dsImg.raycastTarget = false;
 
-        (TMP_Text dateVal, _) = CreateStatCard(page.transform, "Card_TanggalHariIni", "TANGGAL HARI INI", "23 Des 2026", "Reset poin harian otomatis saat berganti hari.", Syal, 46f, interactiveCards);
-        (TMP_Text todayVal, TMP_Text capText) = CreateStatCard(page.transform, "Card_PoinHariIni", "POIN HARI INI", "0", "Batas harian: 150 poin", BadgeTextGreen, 68f, interactiveCards);
-        (TMP_Text totalVal, _) = CreateStatCard(page.transform, "Card_TotalPoin", "TOTAL POIN", "0", "Akumulasi poin lokal dari scan & chat RAG.", TextPrimary, 68f, interactiveCards);
+        GameObject dock = CreateFullStretchObject("NavDock", dockWrap.transform);
+        Image dockBg = dock.AddComponent<Image>();
+        dockBg.sprite = _pillSprite;
+        dockBg.type = Image.Type.Sliced;
+        dockBg.pixelsPerUnitMultiplier = 64f / 112f;
+        dockBg.color = CardSurface;
+        dockBg.raycastTarget = true;
 
-        return (page, cg, rt, dateVal, todayVal, capText, totalVal);
-    }
+        AddIgnoreLayoutBorder(dock.transform, _pillBorderSprite, CardBorder, 64f / 112f);
 
-    private static (TMP_Text valueText, TMP_Text footText) CreateStatCard(
-        Transform parent,
-        string name,
-        string kicker,
-        string valueStr,
-        string footStr,
-        Color valueColor,
-        float valueSize,
-        List<Button> interactiveCards)
-    {
-        GameObject card = CreateLayoutCard(name, parent, CardSurface, CardBorder, 28, 10);
-        interactiveCards.Add(AddCardPressTarget(card));
-
-        TMP_Text k = CreateText("Kicker", card.transform, kicker, 21f, FontStyles.Bold, TextSecondary, TextAlignmentOptions.MidlineLeft, false);
-        k.characterSpacing = 3f;
-
-        TMP_Text v = CreateText("Value", card.transform, valueStr, valueSize, FontStyles.Bold, valueColor, TextAlignmentOptions.MidlineLeft, false);
-        TMP_Text f = CreateText("Foot", card.transform, footStr, 23f, FontStyles.Normal, TextSecondary, TextAlignmentOptions.MidlineLeft, true);
-
-        return (v, f);
-    }
-
-    // FloatingPillBar (width 960, height 116, y = 36, AR on far right)
-    private static (GameObject bar, MainMenuController.NavTab[] tabs, RectTransform activePill, Button arButton)
-        BuildFloatingPillBar(Transform parent)
-    {
-        // Shadow sibling placed behind FloatingPillBar so #FFFFFF surface stays crisp
-        GameObject shadow = CreateObject("FloatingPillBarShadow", parent);
-        RectTransform shRect = shadow.GetComponent<RectTransform>();
-        shRect.anchorMin = new Vector2(0.5f, 0f);
-        shRect.anchorMax = new Vector2(0.5f, 0f);
-        shRect.pivot = new Vector2(0.5f, 0f);
-        shRect.anchoredPosition = new Vector2(0f, 28f);
-        shRect.sizeDelta = new Vector2(960f, 116f);
-        Image shImg = shadow.AddComponent<Image>();
-        shImg.sprite = _pillSprite;
-        shImg.type = Image.Type.Sliced;
-        shImg.pixelsPerUnitMultiplier = 64f / 116f;
-        shImg.color = ShadowCool;
-        shImg.raycastTarget = false;
-
-        GameObject bar = CreateObject("FloatingPillBar", parent);
-        RectTransform br = bar.GetComponent<RectTransform>();
-        br.anchorMin = new Vector2(0.5f, 0f);
-        br.anchorMax = new Vector2(0.5f, 0f);
-        br.pivot = new Vector2(0.5f, 0f);
-        br.anchoredPosition = new Vector2(0f, 36f);
-        br.sizeDelta = new Vector2(960f, 116f);
-
-        Image barBg = bar.AddComponent<Image>();
-        barBg.sprite = _pillSprite;
-        barBg.type = Image.Type.Sliced;
-        barBg.pixelsPerUnitMultiplier = 64f / 116f;
-        barBg.color = CardSurface;
-        barBg.raycastTarget = true;
-
-        // Crisp hairline border ignored by HLG
-        AddIgnoreLayoutBorder(bar.transform, _pillBorderSprite, CardBorder, 64f / 116f);
-
-        // Sliding active tab pill behind tab labels (ignored by HLG)
-        GameObject activePill = CreateObject("ActiveTabPill", bar.transform);
+        GameObject activePill = CreateObject("ActiveTabPill", dock.transform);
         activePill.AddComponent<LayoutElement>().ignoreLayout = true;
         RectTransform apr = activePill.GetComponent<RectTransform>();
         apr.anchorMin = new Vector2(0.5f, 0.5f);
         apr.anchorMax = new Vector2(0.5f, 0.5f);
         apr.pivot = new Vector2(0.5f, 0.5f);
-        apr.anchoredPosition = new Vector2(-240f, 0f);
-        apr.sizeDelta = new Vector2(220f, 84f);
+        apr.anchoredPosition = Vector2.zero;
+        apr.sizeDelta = new Vector2(280f, 84f);
         Image apImg = activePill.AddComponent<Image>();
         apImg.sprite = _pillSprite;
         apImg.type = Image.Type.Sliced;
@@ -755,29 +611,53 @@ public static class MainMenuSceneBuilder
         apImg.color = BadgeBgGreen;
         apImg.raycastTarget = false;
 
-        HorizontalLayoutGroup hlg = bar.AddComponent<HorizontalLayoutGroup>();
-        hlg.spacing = 12f;
-        hlg.padding = new RectOffset(16, 16, 16, 16);
-        hlg.childAlignment = TextAnchor.MiddleCenter;
-        hlg.childControlWidth = true;
-        hlg.childControlHeight = true;
-        hlg.childForceExpandWidth = false;
-        hlg.childForceExpandHeight = false;
+        HorizontalLayoutGroup dockHlg = dock.AddComponent<HorizontalLayoutGroup>();
+        dockHlg.spacing = 12f;
+        dockHlg.padding = new RectOffset(14, 14, 14, 14);
+        dockHlg.childAlignment = TextAnchor.MiddleCenter;
+        dockHlg.childControlWidth = true;
+        dockHlg.childControlHeight = true;
+        dockHlg.childForceExpandWidth = true;
+        dockHlg.childForceExpandHeight = false;
 
-        var tabs = new MainMenuController.NavTab[3];
-        tabs[0] = CreatePillNavTab(bar.transform, "Tab_Home", "Home", true);
-        tabs[1] = CreatePillNavTab(bar.transform, "Tab_Panduan", "Panduan", false);
-        tabs[2] = CreatePillNavTab(bar.transform, "Tab_Statistik", "Statistik", false);
+        var tabs = new MainMenuController.NavTab[2];
+        tabs[0] = CreatePillNavTab(dock.transform, "Tab_Home", "Home", true);
+        tabs[1] = CreatePillNavTab(dock.transform, "Tab_Panduan", "Panduan", false);
 
-        // AR button at far right
-        Button arBtn = CreatePillButton("ArButton", bar.transform, "AR", BatangTunas, LipatanSyal, Pipi, 30f, 84f);
-        LayoutElement arLe = arBtn.gameObject.AddComponent<LayoutElement>();
-        arLe.preferredWidth = 180f;
-        arLe.minWidth = 180f;
-        arLe.preferredHeight = 84f;
-        arLe.minHeight = 84f;
+        GameObject arWrap = CreateObject("ArCircleWrap", container.transform);
+        LayoutElement arWrapLe = arWrap.AddComponent<LayoutElement>();
+        arWrapLe.preferredWidth = 124f;
+        arWrapLe.minWidth = 124f;
+        arWrapLe.preferredHeight = 124f;
+        arWrapLe.minHeight = 124f;
 
-        return (bar, tabs, apr, arBtn);
+        GameObject arShadow = CreateFullStretchObject("ArShadow", arWrap.transform);
+        arShadow.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -6f);
+        Image arShImg = arShadow.AddComponent<Image>();
+        arShImg.sprite = _circleSprite;
+        arShImg.color = ShadowCool;
+        arShImg.raycastTarget = false;
+
+        GameObject arObj = CreateFullStretchObject("ArButton", arWrap.transform);
+        Image arBg = arObj.AddComponent<Image>();
+        arBg.sprite = _circleSprite;
+        arBg.color = BatangTunas;
+        arBg.raycastTarget = true;
+
+        GameObject arBorder = CreateFullStretchObject("Border", arObj.transform);
+        Image arBorderImg = arBorder.AddComponent<Image>();
+        arBorderImg.sprite = _circleBorderSprite;
+        arBorderImg.color = LipatanSyal;
+        arBorderImg.raycastTarget = false;
+
+        TMP_Text arLabel = CreateText("Label", arObj.transform, "AR", 32f, FontStyles.Bold, Pipi, TextAlignmentOptions.Center, false);
+        StretchFull(arLabel.rectTransform);
+
+        Button arBtn = arObj.AddComponent<Button>();
+        arBtn.transition = Selectable.Transition.None;
+        arBtn.targetGraphic = arBg;
+
+        return (container, tabs, apr, arBtn);
     }
 
     private static MainMenuController.NavTab CreatePillNavTab(Transform parent, string name, string labelText, bool active)
@@ -793,8 +673,8 @@ public static class MainMenuSceneBuilder
         hitBg.raycastTarget = true;
 
         HorizontalLayoutGroup hlg = tab.AddComponent<HorizontalLayoutGroup>();
-        hlg.spacing = 8f;
-        hlg.padding = new RectOffset(10, 10, 0, 0);
+        hlg.spacing = 10f;
+        hlg.padding = new RectOffset(12, 12, 0, 0);
         hlg.childAlignment = TextAnchor.MiddleCenter;
         hlg.childControlWidth = false;
         hlg.childControlHeight = false;
@@ -812,12 +692,12 @@ public static class MainMenuSceneBuilder
             "Label",
             tab.transform,
             labelText,
-            24f,
+            26f,
             active ? FontStyles.Bold : FontStyles.Normal,
             active ? BadgeTextGreen : TextSecondary,
             TextAlignmentOptions.Center,
             false);
-        label.rectTransform.sizeDelta = new Vector2(label.preferredWidth + 8f, 36f);
+        label.rectTransform.sizeDelta = new Vector2(label.preferredWidth + 10f, 38f);
 
         Button btn = tab.AddComponent<Button>();
         btn.transition = Selectable.Transition.None;
@@ -831,31 +711,7 @@ public static class MainMenuSceneBuilder
         };
     }
 
-    // Toast & LoadingOverlay
-    private static (GameObject banner, TMP_Text text) BuildToastBanner(Transform parent)
-    {
-        GameObject toast = CreateObject("ToastBanner", parent);
-        RectTransform tr = toast.GetComponent<RectTransform>();
-        tr.anchorMin = new Vector2(0.5f, 0f);
-        tr.anchorMax = new Vector2(0.5f, 0f);
-        tr.pivot = new Vector2(0.5f, 0f);
-        tr.anchoredPosition = new Vector2(0f, 174f);
-        tr.sizeDelta = new Vector2(780f, 62f);
-
-        Image bg = toast.AddComponent<Image>();
-        bg.sprite = _pillSprite;
-        bg.type = Image.Type.Sliced;
-        bg.pixelsPerUnitMultiplier = 64f / 62f;
-        bg.color = TextPrimary;
-        bg.raycastTarget = false;
-
-        TMP_Text text = CreateText("ToastText", toast.transform, "Info", 23f, FontStyles.Bold, Pipi, TextAlignmentOptions.Center, false);
-        StretchFull(text.rectTransform, 22f, 0f);
-
-        toast.SetActive(false);
-        return (toast, text);
-    }
-
+    // BuildLoadingOverlay
     private static (GameObject overlay, CanvasGroup cg, RectTransform pulseIcon, Slider slider, Image fill, TMP_Text status)
         BuildLoadingOverlay(Transform parent)
     {
@@ -926,18 +782,16 @@ public static class MainMenuSceneBuilder
         return (overlay, cg, dr, slider, fillImg, status);
     }
 
-    // Wire references onto MainMenuController
+    // WireController
     private static void WireController(
         GameObject canvasObj,
         GameObject pageHomepage, CanvasGroup homeCg, RectTransform homeRt,
         GameObject pagePanduan, CanvasGroup panduanCg, RectTransform panduanRt,
-        GameObject pageStatistik, CanvasGroup statCg, RectTransform statRt,
+        RectTransform mascotSlotRect, TMP_Text speechBubbleText,
         MainMenuController.NavTab[] navTabs, RectTransform activeTabPill, Button arButton,
-        TMP_Text headerPointsText,
-        Button startArCta, MainMenuController.CaseChipEntry[] caseChips, Button[] interactiveCards,
+        TMP_Text headerPointsText, Button startArCta,
         MainMenuController.FilterChip[] guideFilters, MainMenuController.GuideCardEntry[] guideCards, RectTransform panduanContent,
-        TMP_Text statDate, TMP_Text statToday, TMP_Text statCap, TMP_Text statTotal,
-        GameObject toastBanner, TMP_Text toastText,
+        TMP_Text statDate, TMP_Text statToday, TMP_Text statTotal,
         GameObject loadingOverlay, CanvasGroup loadingCg, RectTransform loadingIcon, Slider loadingSlider, Image loadingFill, TMP_Text loadingStatus)
     {
         MainMenuController ctrl = canvasObj.AddComponent<MainMenuController>();
@@ -949,24 +803,21 @@ public static class MainMenuSceneBuilder
         so.FindProperty("pagePanduan").objectReferenceValue = pagePanduan;
         so.FindProperty("panduanGroup").objectReferenceValue = panduanCg;
         so.FindProperty("panduanRect").objectReferenceValue = panduanRt;
-        so.FindProperty("pageStatistik").objectReferenceValue = pageStatistik;
-        so.FindProperty("statistikGroup").objectReferenceValue = statCg;
-        so.FindProperty("statistikRect").objectReferenceValue = statRt;
+
+        so.FindProperty("mascotSlotRect").objectReferenceValue = mascotSlotRect;
+        so.FindProperty("speechBubbleText").objectReferenceValue = speechBubbleText;
 
         so.FindProperty("activeTabPill").objectReferenceValue = activeTabPill;
         so.FindProperty("arButton").objectReferenceValue = arButton;
-        so.FindProperty("arSceneName").stringValue = "MascotRag";
+        so.FindProperty("arSceneName").stringValue = "03_MascotRag";
         so.FindProperty("headerTodayPointsText").objectReferenceValue = headerPointsText;
         so.FindProperty("startArCtaButton").objectReferenceValue = startArCta;
         so.FindProperty("panduanContentRect").objectReferenceValue = panduanContent;
 
         so.FindProperty("statDateText").objectReferenceValue = statDate;
         so.FindProperty("statTodayPointsText").objectReferenceValue = statToday;
-        so.FindProperty("statTodayCapText").objectReferenceValue = statCap;
         so.FindProperty("statTotalPointsText").objectReferenceValue = statTotal;
 
-        so.FindProperty("toastBanner").objectReferenceValue = toastBanner;
-        so.FindProperty("toastText").objectReferenceValue = toastText;
         so.FindProperty("loadingOverlay").objectReferenceValue = loadingOverlay;
         so.FindProperty("loadingCanvasGroup").objectReferenceValue = loadingCg;
         so.FindProperty("loadingPulseIcon").objectReferenceValue = loadingIcon;
@@ -982,24 +833,6 @@ public static class MainMenuSceneBuilder
             el.FindPropertyRelative("button").objectReferenceValue = navTabs[i].button;
             el.FindPropertyRelative("label").objectReferenceValue = navTabs[i].label;
             el.FindPropertyRelative("iconDot").objectReferenceValue = navTabs[i].iconDot;
-        }
-
-        SerializedProperty caseProp = so.FindProperty("caseChips");
-        caseProp.arraySize = caseChips.Length;
-        for (int i = 0; i < caseChips.Length; i++)
-        {
-            SerializedProperty el = caseProp.GetArrayElementAtIndex(i);
-            el.FindPropertyRelative("caseName").stringValue = caseChips[i].caseName;
-            el.FindPropertyRelative("targetCategory").stringValue = caseChips[i].targetCategory;
-            el.FindPropertyRelative("hintMessage").stringValue = caseChips[i].hintMessage;
-            el.FindPropertyRelative("button").objectReferenceValue = caseChips[i].button;
-        }
-
-        SerializedProperty cardBtnsProp = so.FindProperty("interactiveCards");
-        cardBtnsProp.arraySize = interactiveCards.Length;
-        for (int i = 0; i < interactiveCards.Length; i++)
-        {
-            cardBtnsProp.GetArrayElementAtIndex(i).objectReferenceValue = interactiveCards[i];
         }
 
         SerializedProperty filterProp = so.FindProperty("guideFilters");
@@ -1026,14 +859,8 @@ public static class MainMenuSceneBuilder
         so.ApplyModifiedPropertiesWithoutUndo();
     }
 
-    // Strict VerticalLayoutGroup + ContentSizeFitter Card helper
-    private static GameObject CreateLayoutCard(
-        string name,
-        Transform parent,
-        Color surfaceColor,
-        Color borderColor,
-        int padding,
-        float spacing)
+    // UIHelpers
+    private static GameObject CreateLayoutCard(string name, Transform parent, Color surfaceColor, Color borderColor, int padding, float spacing)
     {
         GameObject card = CreateObject(name, parent);
         Image bg = card.AddComponent<Image>();
@@ -1058,14 +885,6 @@ public static class MainMenuSceneBuilder
         csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
         return card;
-    }
-
-    private static Button AddCardPressTarget(GameObject card)
-    {
-        Button btn = card.AddComponent<Button>();
-        btn.transition = Selectable.Transition.None;
-        btn.targetGraphic = card.GetComponent<Image>();
-        return btn;
     }
 
     private static void AddIgnoreLayoutBorder(Transform parent, Sprite borderSprite, Color borderColor, float ppuMult = 1f)
@@ -1124,15 +943,7 @@ public static class MainMenuSceneBuilder
         bi.color = active ? LipatanSyal : CardBorder;
         bi.raycastTarget = false;
 
-        TMP_Text label = CreateText(
-            "Label",
-            chip.transform,
-            category,
-            24f,
-            active ? FontStyles.Bold : FontStyles.Normal,
-            active ? Pipi : TextSecondary,
-            TextAlignmentOptions.Center,
-            false);
+        TMP_Text label = CreateText("Label", chip.transform, category, 24f, active ? FontStyles.Bold : FontStyles.Normal, active ? Pipi : TextSecondary, TextAlignmentOptions.Center, false);
         StretchFull(label.rectTransform, 10f, 0f);
 
         Button btn = chip.AddComponent<Button>();
@@ -1149,14 +960,7 @@ public static class MainMenuSceneBuilder
         };
     }
 
-    private static RectTransform CreateVerticalScrollView(
-        string name,
-        Transform parent,
-        float topOffset,
-        float bottomOffset,
-        float spacing,
-        int padTop,
-        int padBottom)
+    private static RectTransform CreateVerticalScrollView(string name, Transform parent, float topOffset, float bottomOffset, float spacing, int padTop, int padBottom)
     {
         GameObject scrollObj = CreateObject(name, parent);
         RectTransform sr = scrollObj.GetComponent<RectTransform>();
@@ -1202,42 +1006,14 @@ public static class MainMenuSceneBuilder
         return cr;
     }
 
-    // Sprite generation helpers (solid + hollow crisp borders)
+    // SpriteGeneration
     private static TMP_FontAsset LoadDefaultTmpFont()
     {
         if (TMP_Settings.instance != null && TMP_Settings.defaultFontAsset != null)
         {
             return TMP_Settings.defaultFontAsset;
         }
-        return AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
-            "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
-    }
-
-    private static Sprite FindMascotSprite()
-    {
-        string[] keywords = { "mascot", "maskot", "raccoon", "rakun", "pilahin", "ecosort" };
-        string[] guids = AssetDatabase.FindAssets("t:Sprite", new[] { "Assets" });
-        foreach (string guid in guids)
-        {
-            string path = AssetDatabase.GUIDToAssetPath(guid);
-            if (path.StartsWith(SpriteFolder, StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith("Assets/Sprites/SplashUI", StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith("Assets/TextMesh Pro", StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith("Assets/TutorialInfo", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            string lower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
-            foreach (string keyword in keywords)
-            {
-                if (lower.Contains(keyword))
-                {
-                    return AssetDatabase.LoadAssetAtPath<Sprite>(path);
-                }
-            }
-        }
-        return null;
+        return AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
     }
 
     private static Sprite EnsureRoundedRectSprite(string path, int width, int height, int radius, float strokeThickness)
@@ -1322,7 +1098,7 @@ public static class MainMenuSceneBuilder
         return ConfigureSpriteImporter(path, new Vector4(slice, 0f, slice, 0f));
     }
 
-    private static Sprite EnsureCircleSprite(string path, int size)
+    private static Sprite EnsureCircleSprite(string path, int size, float strokeThickness)
     {
         EnsureFolder(SpriteFolder);
         if (!File.Exists(path))
@@ -1336,7 +1112,16 @@ public static class MainMenuSceneBuilder
                 for (int x = 0; x < size; x++)
                 {
                     float dist = Vector2.Distance(new Vector2(x, y), center);
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(r - dist + 0.5f)));
+                    float outerAlpha = Mathf.Clamp01(r - dist + 0.5f);
+                    float alpha = outerAlpha;
+
+                    if (strokeThickness > 0f)
+                    {
+                        float innerAlpha = Mathf.Clamp01(dist - (r - strokeThickness) + 0.5f);
+                        alpha = outerAlpha * innerAlpha;
+                    }
+
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
                 }
             }
 
@@ -1378,7 +1163,7 @@ public static class MainMenuSceneBuilder
         }
     }
 
-    // Core helpers
+    // CoreHelpers
     private static GameObject CreateObject(string name, Transform parent)
     {
         GameObject obj = new GameObject(name, typeof(RectTransform));
