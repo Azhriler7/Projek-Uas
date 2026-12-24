@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Globalization;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -76,11 +75,11 @@ public class MainMenuController : MonoBehaviour
     private static readonly Color ActiveTextColor = new Color(0.184f, 0.353f, 0.212f, 1f);
     private static readonly Color InactiveTextColor = new Color(0.357f, 0.400f, 0.384f, 1f);
     private static readonly Color AccentGreen = new Color(0.408f, 0.596f, 0.224f, 1f);
-    private static readonly Color FilterActiveBg = new Color(0.322f, 0.518f, 0.286f, 1f);
+    private static readonly Color FilterActiveBg = new Color(0.18f, 0.49f, 0.20f, 1f);
     private static readonly Color FilterActiveBorder = new Color(0.271f, 0.443f, 0.231f, 1f);
     private static readonly Color FilterInactiveBg = Color.white;
     private static readonly Color FilterInactiveBorder = new Color(0.835f, 0.863f, 0.886f, 1f);
-    private static readonly Color FilterActiveText = new Color(1f, 0.949f, 0.859f, 1f);
+    private static readonly Color FilterActiveText = new Color(0.95f, 0.96f, 0.97f, 1f);
 
     private int _activeTabIndex;
     private Vector2 _mascotBasePos;
@@ -90,15 +89,7 @@ public class MainMenuController : MonoBehaviour
     // Lifecycle
     private void Awake()
     {
-        if (mascotSlotRect != null)
-        {
-            _mascotBasePos = mascotSlotRect.anchoredPosition;
-        }
-
-        if (speechBubbleText != null)
-        {
-            speechBubbleText.text = "Haloo";
-        }
+        if (mascotSlotRect != null) _mascotBasePos = mascotSlotRect.anchoredPosition;
 
         if (navTabs != null)
         {
@@ -106,9 +97,7 @@ public class MainMenuController : MonoBehaviour
             {
                 int idx = i;
                 if (navTabs[i].button != null)
-                {
                     navTabs[i].button.onClick.AddListener(() => SwitchTab(idx));
-                }
             }
         }
 
@@ -121,9 +110,7 @@ public class MainMenuController : MonoBehaviour
             {
                 string cat = guideFilters[i].category;
                 if (guideFilters[i].button != null)
-                {
                     guideFilters[i].button.onClick.AddListener(() => ApplyGuideFilter(cat));
-                }
             }
         }
     }
@@ -132,7 +119,12 @@ public class MainMenuController : MonoBehaviour
     {
         RefreshStats();
         SwitchTab(0);
-        ApplyGuideFilter("Organik");
+
+        MainMenuGuideController guideCtrl = FindObjectOfType<MainMenuGuideController>(true);
+        if (guideCtrl != null)
+            guideCtrl.ApplyTab(MainMenuGuideController.GuideTab.Aplikasi);
+        else
+            ApplyGuideFilter("Aplikasi");
     }
 
     private void Update()
@@ -145,7 +137,6 @@ public class MainMenuController : MonoBehaviour
     private void UpdateMascotBobbing()
     {
         if (mascotSlotRect == null || pageHomepage == null || !pageHomepage.activeInHierarchy) return;
-
         _bobTimer += Time.unscaledDeltaTime * bobFrequency;
         float offsetY = Mathf.Sin(_bobTimer) * bobAmplitude;
         mascotSlotRect.anchoredPosition = new Vector2(_mascotBasePos.x, _mascotBasePos.y + offsetY);
@@ -155,11 +146,10 @@ public class MainMenuController : MonoBehaviour
     public void SwitchTab(int index)
     {
         _activeTabIndex = Mathf.Clamp(index, 0, 1);
-
         bool showHome = _activeTabIndex == 0;
+
         if (pageHomepage != null) pageHomepage.SetActive(showHome);
         if (pagePanduan != null) pagePanduan.SetActive(!showHome);
-
         if (homepageGroup != null) homepageGroup.alpha = showHome ? 1f : 0f;
         if (panduanGroup != null) panduanGroup.alpha = showHome ? 0f : 1f;
 
@@ -174,13 +164,12 @@ public class MainMenuController : MonoBehaviour
                     navTabs[i].label.color = isActive ? ActiveTextColor : InactiveTextColor;
                 }
                 if (navTabs[i].iconDot != null)
-                {
                     navTabs[i].iconDot.color = isActive ? AccentGreen : InactiveTextColor;
-                }
             }
         }
 
         if (showHome) RefreshStats();
+        else ApplyGuideFilter("Aplikasi");
     }
 
     private void UpdateActivePillPosition()
@@ -204,15 +193,16 @@ public class MainMenuController : MonoBehaviour
     {
         int todayPoints = 0;
         int totalPoints = 0;
+        string dateLabel = DateTime.Now.ToString("dd MMM yyyy");
 
-        LocalPointsManager pm = FindObjectOfType<LocalPointsManager>();
+        LocalPointsManager pm = LocalPointsManager.EnsureInstance();
         if (pm != null)
         {
+            pm.RefreshDate();
             todayPoints = pm.TodayPoints;
             totalPoints = pm.TotalPoints;
+            dateLabel = pm.GetFormattedTodayDate();
         }
-
-        string dateLabel = DateTime.Now.ToString("dd MMM yyyy", new CultureInfo("id-ID"));
 
         if (headerTodayPointsText != null) headerTodayPointsText.text = $"{todayPoints} Poin";
         if (statDateText != null) statDateText.text = dateLabel;
@@ -252,6 +242,7 @@ public class MainMenuController : MonoBehaviour
 
         if (panduanContentRect != null)
         {
+            Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(panduanContentRect);
         }
     }
@@ -266,7 +257,6 @@ public class MainMenuController : MonoBehaviour
     private IEnumerator LoadArSceneRoutine()
     {
         _isLoadingScene = true;
-
         if (loadingOverlay != null) loadingOverlay.SetActive(true);
         if (loadingCanvasGroup != null) loadingCanvasGroup.alpha = 1f;
         if (loadingStatusText != null) loadingStatusText.text = "Membuka AR & Scan...";
