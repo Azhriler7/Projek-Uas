@@ -1,37 +1,270 @@
 using System;
 using System.Collections;
-using System.Linq;
 using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Networking;
+using UnityEngine.UI;
 
 public class GeminiRagChatController : MonoBehaviour
 {
+    [Serializable]
+    private class GeminiResponse
+    {
+        public Candidate[] candidates;
+        public GeminiError error;
+    }
+
+    [Serializable]
+    private class GeminiError
+    {
+        public int code;
+        public string message;
+    }
+
+    [Serializable]
+    private class Candidate
+    {
+        public Content content;
+    }
+
+    [Serializable]
+    private class Content
+    {
+        public Part[] parts;
+    }
+
+    [Serializable]
+    private class Part
+    {
+        public string text;
+    }
+
+    [Header("Gemini Config")]
+    [SerializeField] private string modelName = "gemini-3.5-flash-lite";
+    [SerializeField] private string apiKey = "";
+    [SerializeField] private int pointsPerValidReply = 5;
+    [SerializeField] private int maxOutputTokens = 160;
+    [SerializeField] private float requestTimeoutSeconds = 15f;
+    [SerializeField] private float chatPointCooldownSeconds = 3f;
+
+    [Header("Auto Spawn On Chat")]
+    [SerializeField] private bool autoSpawnMascotOnSend = true;
+    [SerializeField] private WasteScanController wasteScanController;
+
+    [Header("AR & UI References")]
     [SerializeField] private VuforiaMascotAnchor mascotAnchor;
     [SerializeField] private CameraFallbackSpawner fallbackSpawner;
     [SerializeField] private TMP_InputField inputField;
+    [SerializeField] private Button sendButton;
     [SerializeField] private TMP_Text bannerText;
+    [SerializeField] private MascotBubble mascotBubble;
+    [SerializeField] private ArHudController hudController;
 
-    [Header("Gemini Config")]
-    [SerializeField] private string apiKey = "";
-    [SerializeField] private string model = "gemini-2.0-flash";
+    public string ApiKey => apiKey;
 
-    private readonly string[] _campusDocs =
+    private bool _isRequestInFlight;
+    private bool _pointsAwardedForCurrentRequest;
+    private bool _listenersBound;
+    private float _lastPointAwardTime = -999f;
+
+    // Lifecycle
+    private void Awake()
     {
-        "Sampah organik (sisa makanan, daun, kulit buah) masuk ke tong hijau untuk kompos.",
-        "Sampah anorganik (botol plastik, kaleng, kertas bersih) masuk ke tong kuning untuk daur ulang.",
-        "Sampah B3 (baterai bekas, lampu, obat kadaluarsa) bawa ke drop point B3 kampus.",
-        "Wadah minuman plastik dikosongkan dan dibilas singkat sebelum dibuang."
-    };
+        if (hudController == null) hudController = FindObjectOfType<ArHudController>();
+        if (mascotBubble == null) mascotBubble = FindObjectOfType<MascotBubble>();
+        if (wasteScanController == null) wasteScanController = FindObjectOfType<WasteScanController>();
+    }
 
-    private MascotBubble GetActiveBubble()
+    private void OnEnable() => BindListeners();
+
+    private void OnDisable()
     {
-        if (fallbackSpawner != null && fallbackSpawner.CurrentBubble != null)
-            return fallbackSpawner.CurrentBubble;
-        if (mascotAnchor != null && mascotAnchor.ActiveMascot != null)
-            return mascotAnchor.ActiveMascot;
-        return null;
+        UnbindListeners();
+        _isRequestInFlight = false;
+    }
+
+    private void OnDestroy()
+    {
+        UnbindListeners();
+        _isRequestInFlight = false;
+    }
+
+    // ListenerBinding
+    private void BindListeners()
+    {
+        if (_listenersBound) return;
+        if (sendButton != null)
+        {
+            sendButton.onClick.RemoveListener(OnSendClicked);
+            sendButton.onClick.AddListener(OnSendClicked);
+        }
+        if (inputField != null)
+        {
+            inputField.onSubmit.RemoveListener(OnInputSubmitted);
+            inputField.onSubmit.AddListener(OnInputSubmitted);
+        }
+        _listenersBound = true;
+    }
+
+    private void UnbindListeners()
+    {
+        if (!_listenersBound) return;
+        if (sendButton != null) sendButton.onClick.RemoveListener(OnSendClicked);
+        if (inputField != null) inputField.onSubmit.RemoveListener(OnInputSubmitted);
+        _listenersBound = false;
+    }
+
+    private void OnInputSubmitted(string _)
+    {
+        OnSendClicked();
+    }
+
+    // PublicState
+    public void SetInputEnabled(bool enabled)
+    {
+        bool allow = enabled && !_isRequestInFlight;
+        if (inputField != null) inputField.interactable = allow;
+        if (sendButton != null) sendButton.interactable = allow;
+    }
+
+    // SendRequest
+    public void OnSendClicked()
+    {
+        if (_isRequestInFlight || inputField == null) return;
+
+        string prompt = inputField.text != null ? inputField.text.Trim() : string.Empty;
+        if (string.IsNullOrEmpty(prompt)) return;
+
+        EnsureMascotSpawnedForChat();
+        MascotAnimationController animator = GetActiveAnimator();
+        if (animator != null) animator.SetState(MascotAnimationController.State.Listen);
+
+        string resolvedKey = ResolveApiKey();
+        if (string.IsNullOrEmpty(resolvedKey))
+        {
+            ShowReply("API Key belum diisi di Inspector atau GEMINI_API_KEY.", "Cek Key");
+            return;
+        }
+
+        string resolvedModel = string.IsNullOrWhiteSpace(modelName) ? "gemini-3.5-flash-lite" : modelName.Trim();
+        inputField.text = string.Empty;
+        StartCoroutine(SendGeminiRequestRoutine(prompt, resolvedModel, resolvedKey));
+    }
+
+    private void EnsureMascotSpawnedForChat()
+    {
+        if (!autoSpawnMascotOnSend) return;
+        if (wasteScanController == null) wasteScanController = FindObjectOfType<WasteScanController>();
+        if (wasteScanController != null) wasteScanController.SpawnInFrontOfCamera();
+    }
+
+    private IEnumerator SendGeminiRequestRoutine(string userPrompt, string resolvedModel, string resolvedKey)
+    {
+        _isRequestInFlight = true;
+        _pointsAwardedForCurrentRequest = false;
+        SetInteractable(false);
+        ShowReply("Raku sedang berpikir...", "Memproses...");
+
+        string url = $"https://generativelanguage.googleapis.com/v1beta/models/{resolvedModel}:generateContent?key={UnityWebRequest.EscapeURL(resolvedKey)}";
+        string bodyJson = BuildRequestBodyJson(userPrompt);
+
+        string finalMessage = "Maaf, coba tanyakan lagi.";
+        string finalStatus = "RAG Siap";
+        bool shouldAwardPoints = false;
+
+        using (UnityWebRequest req = new UnityWebRequest(url, "POST"))
+        {
+            req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(bodyJson));
+            req.downloadHandler = new DownloadHandlerBuffer();
+            req.SetRequestHeader("Content-Type", "application/json");
+            req.timeout = Mathf.Clamp(Mathf.RoundToInt(requestTimeoutSeconds), 5, 60);
+
+            yield return req.SendWebRequest();
+            string rawBodyText = req.downloadHandler != null ? req.downloadHandler.text : string.Empty;
+
+            if (req.result == UnityWebRequest.Result.Success && req.responseCode >= 200 && req.responseCode < 300)
+            {
+                string cleaned = MascotBubble.SanitizePlainText(ExtractReplyText(rawBodyText, out string apiError));
+                if (!string.IsNullOrWhiteSpace(cleaned))
+                {
+                    finalMessage = cleaned;
+                    shouldAwardPoints = true;
+                    finalStatus = "RAG Siap";
+                }
+                else if (!string.IsNullOrWhiteSpace(apiError))
+                {
+                    finalMessage = "Respons model bermasalah. Cek nama model di Inspector.";
+                    finalStatus = "Error API";
+                    Debug.LogWarning($"[GeminiRagChatController] API error: {apiError}");
+                }
+            }
+            else
+            {
+                long code = req.responseCode;
+                finalMessage = BuildHttpErrorMessage(code, req.result);
+                finalStatus = code == 0 ? "Timeout" : $"Error {code}";
+                Debug.LogWarning($"[GeminiRagChatController] HTTP {code} ({req.result}): {req.error} | {Truncate(rawBodyText, 240)}");
+            }
+        }
+
+        try
+        {
+            ShowReply(finalMessage, finalStatus);
+            if (shouldAwardPoints) TryAwardPointsOnce();
+        }
+        finally
+        {
+            _isRequestInFlight = false;
+            SetInteractable(true);
+        }
+    }
+
+    // PromptBody
+    private string BuildRequestBodyJson(string userPrompt)
+    {
+        string sys =
+            "Kamu adalah Raku, maskot edukasi pilah sampah kampus. " +
+            "Jawab sangat singkat (1 sampai 2 kalimat) dalam Bahasa Indonesia polos tanpa markdown, tanpa tanda bintang, tanpa pagar, dan tanpa emoji atau emotikon. " +
+            "Gunakan aturan pilah kampus: Organik, Anorganik, dan B3, termasuk kontaminasi cup kopi dan kardus berminyak.";
+
+        return "{" +
+               $"\"systemInstruction\":{{\"parts\":[{{\"text\":\"{EscapeJson(sys)}\"}}]}}," +
+               "\"contents\":[{\"parts\":[{\"text\":\"" + EscapeJson(userPrompt) + "\"}]}]," +
+               $"\"generationConfig\":{{\"maxOutputTokens\":{Mathf.Max(32, maxOutputTokens)},\"temperature\":0.25}}" +
+               "}";
+    }
+
+    // PointsGuard
+    private void TryAwardPointsOnce()
+    {
+        if (_pointsAwardedForCurrentRequest) return;
+        _pointsAwardedForCurrentRequest = true;
+
+        float now = Time.unscaledTime;
+        if (chatPointCooldownSeconds > 0f && now - _lastPointAwardTime < chatPointCooldownSeconds) return;
+
+        LocalPointsManager pm = LocalPointsManager.EnsureInstance();
+        if (pm != null && pointsPerValidReply > 0)
+        {
+            int granted = pm.AwardRagChatPoints(pointsPerValidReply);
+            if (granted > 0) _lastPointAwardTime = now;
+        }
+        if (hudController != null) hudController.RefreshPoints();
+    }
+
+    // Helpers
+    private string ResolveApiKey()
+    {
+        if (!string.IsNullOrWhiteSpace(apiKey)) return apiKey.Trim();
+        string envKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        return string.IsNullOrWhiteSpace(envKey) ? string.Empty : envKey.Trim();
+    }
+
+    private void SetInteractable(bool state)
+    {
+        if (sendButton != null) sendButton.interactable = state;
+        if (inputField != null) inputField.interactable = state;
     }
 
     private MascotAnimationController GetActiveAnimator()
@@ -49,105 +282,60 @@ public class GeminiRagChatController : MonoBehaviour
         return Mathf.Clamp(0.6f + length * 0.025f, 1.5f, 6f);
     }
 
-    public void OnSendClicked()
+    private void ShowReply(string message, string status)
     {
-        string query = inputField != null ? inputField.text.Trim() : "";
-        if (string.IsNullOrEmpty(query)) return;
-
-        inputField.text = "";
-
-        MascotBubble bubble = GetActiveBubble();
-        if (bubble == null)
+        string clean = MascotBubble.SanitizePlainText(message);
+        if (mascotBubble != null) mascotBubble.ShowMessage(clean);
+        if (status != "Memproses...")
         {
-            SetBanner("Klik tombol Spawn dulu agar maskot muncul.");
-            return;
+            MascotAnimationController animator = GetActiveAnimator();
+            if (animator != null) animator.TalkFor(TalkDuration(clean));
         }
-
-        bubble.ShowMessage("...");
-        MascotAnimationController animator = GetActiveAnimator();
-        if (animator != null) animator.SetState(MascotAnimationController.State.Listen);
-        SetBanner("Memproses...");
-        StartCoroutine(RequestGemini(query, bubble));
+        if (bannerText != null) bannerText.text = status;
+        if (hudController != null) hudController.SetStatus(status);
     }
 
-    private string RetrieveContext(string query)
+    private static string BuildHttpErrorMessage(long code, UnityWebRequest.Result result)
     {
-        string[] tokens = query.ToLower().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return string.Join("\n", _campusDocs
-            .Select(doc => new { Doc = doc, Score = tokens.Count(t => doc.ToLower().Contains(t)) })
-            .OrderByDescending(x => x.Score)
-            .Take(2)
-            .Select(x => "- " + x.Doc));
+        if (code == 0 || result == UnityWebRequest.Result.ConnectionError) return "Koneksi gagal atau timeout. Coba lagi.";
+        if (code == 400) return "Permintaan chat tidak valid.";
+        if (code == 401 || code == 403) return "API Key ditolak. Periksa key di Inspector.";
+        if (code == 404) return "Model chat tidak ditemukan. Cek nama model.";
+        if (code == 429) return "Batas kuota chat tercapai. Tunggu sebentar.";
+        if (code >= 500) return "Server Gemini sedang sibuk. Coba lagi.";
+        return "Chat gagal diproses. Coba lagi.";
     }
 
-    private IEnumerator RequestGemini(string query, MascotBubble bubble)
+    private static string EscapeJson(string s) =>
+        s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "");
+
+    private static string ExtractReplyText(string json, out string apiError)
     {
-        string ctx = RetrieveContext(query);
-        string prompt =
-            "Kamu maskot kampus bergaya komik. Jawab maksimal 2 kalimat singkat sesuai konteks:\n" +
-            ctx + "\nPertanyaan: " + query;
+        apiError = string.Empty;
+        if (string.IsNullOrWhiteSpace(json)) return string.Empty;
+        GeminiResponse parsed;
+        try { parsed = JsonUtility.FromJson<GeminiResponse>(json); }
+        catch { return string.Empty; }
 
-        string url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
-        string body = JsonUtility.ToJson(new GeminiRequest
+        if (parsed == null) return string.Empty;
+        if (parsed.error != null && !string.IsNullOrWhiteSpace(parsed.error.message))
+            apiError = $"{parsed.error.code}: {parsed.error.message}";
+
+        if (parsed.candidates == null || parsed.candidates.Length == 0) return string.Empty;
+        Content content = parsed.candidates[0].content;
+        if (content == null || content.parts == null || content.parts.Length == 0) return string.Empty;
+
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < content.parts.Length; i++)
         {
-            contents = new[] { new Content { parts = new[] { new Part { text = prompt } } } }
-        });
-
-        using UnityWebRequest req = new UnityWebRequest(url, "POST");
-        req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
-        req.downloadHandler = new DownloadHandlerBuffer();
-        req.SetRequestHeader("Content-Type", "application/json");
-
-        yield return req.SendWebRequest();
-
-        if (req.result != UnityWebRequest.Result.Success)
-        {
-            SetBanner($"Error {req.responseCode}: pakai jawaban lokal.");
-            string localReply = ctx.Replace("- ", "");
-            if (bubble != null) bubble.ShowMessage(localReply);
-            MascotAnimationController errorAnimator = GetActiveAnimator();
-            if (errorAnimator != null) errorAnimator.TalkFor(TalkDuration(localReply));
-            yield break;
+            string t = content.parts[i].text;
+            if (string.IsNullOrWhiteSpace(t)) continue;
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(t.Trim());
         }
-
-        GeminiResponse res = JsonUtility.FromJson<GeminiResponse>(req.downloadHandler.text);
-        string reply = res?.candidates?.FirstOrDefault()?.content?.parts?.FirstOrDefault()?.text?.Trim();
-
-        bool pointsAwarded = false;
-        SetBanner("");
-        string shownReply = string.IsNullOrEmpty(reply) ? "Coba tanya lagi ya!" : reply;
-        if (bubble != null)
-            bubble.ShowMessage(shownReply);
-        MascotAnimationController replyAnimator = GetActiveAnimator();
-        if (replyAnimator != null) replyAnimator.TalkFor(TalkDuration(shownReply));
-
-        // Award RAG chat points once per successful reply (avoid double-award)
-        if (!pointsAwarded && !string.IsNullOrEmpty(reply))
-        {
-            pointsAwarded = true;
-            AwardRagPoints(5);
-        }
+        return sb.ToString().Trim();
     }
 
-    // Points integration helpers (call NotifyScanSuccess once per verified scan)
-    private void AwardRagPoints(int amount)
-    {
-        LocalPointsManager.Instance?.AwardRagChatPoints(amount);
-    }
-
-    public void NotifyScanSuccess(int amount = 10)
-    {
-        LocalPointsManager.Instance?.AwardScanPoints(amount);
-    }
-
-    private void SetBanner(string text)
-    {
-        if (bannerText != null) bannerText.text = text;
-    }
-
-    [Serializable] private class GeminiRequest { public Content[] contents; }
-    [Serializable] private class Content { public Part[] parts; }
-    [Serializable] private class Part { public string text; }
-    [Serializable] private class GeminiResponse { public Candidate[] candidates; }
-    [Serializable] private class Candidate { public Content content; }
+    private static string Truncate(string s, int maxLen) =>
+        string.IsNullOrEmpty(s) || s.Length <= maxLen ? s : s.Substring(0, maxLen) + "...";
 }

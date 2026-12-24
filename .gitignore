@@ -116,3 +116,4 @@ InitTestScene*.unity*
 # Animator Controller Raku dibuat ulang oleh MascotControllerBuilder di editor masing-masing
 /Assets/Resources/Mascot/MascotAnimator.controller
 /Assets/Resources/Mascot/MascotAnimator.controller.meta
+Assets/Scenes/Backups/

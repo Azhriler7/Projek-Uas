@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -33,332 +32,185 @@ public class MainMenuController : MonoBehaviour
         public GameObject cardObject;
     }
 
-    [Serializable]
-    public struct CaseChipEntry
-    {
-        public string caseName;
-        public string targetCategory;
-        public string hintMessage;
-        public Button button;
-    }
-
-    [Header("Pages (3 Tabs)")]
+    [Header("Pages")]
     [SerializeField] private GameObject pageHomepage;
     [SerializeField] private CanvasGroup homepageGroup;
     [SerializeField] private RectTransform homepageRect;
-
     [SerializeField] private GameObject pagePanduan;
     [SerializeField] private CanvasGroup panduanGroup;
     [SerializeField] private RectTransform panduanRect;
 
-    [SerializeField] private GameObject pageStatistik;
-    [SerializeField] private CanvasGroup statistikGroup;
-    [SerializeField] private RectTransform statistikRect;
+    [Header("Mascot Idle")]
+    [SerializeField] private RectTransform mascotSlotRect;
+    [SerializeField] private TMP_Text speechBubbleText;
+    [SerializeField] private float bobAmplitude = 10f;
+    [SerializeField] private float bobFrequency = 2.2f;
 
-    [Header("Floating Pill Bar")]
+    [Header("Navigation")]
     [SerializeField] private NavTab[] navTabs;
     [SerializeField] private RectTransform activeTabPill;
     [SerializeField] private Button arButton;
-    [SerializeField] private string arSceneName = "MascotRag";
-
-    [Header("Header")]
-    [SerializeField] private TMP_Text headerTodayPointsText;
-
-    [Header("Homepage")]
     [SerializeField] private Button startArCtaButton;
-    [SerializeField] private CaseChipEntry[] caseChips;
-    [SerializeField] private Button[] interactiveCards;
+    [SerializeField] private string arSceneName = "03_MascotRag";
 
-    [Header("Panduan Filter")]
+    [Header("Stats")]
+    [SerializeField] private TMP_Text headerTodayPointsText;
+    [SerializeField] private TMP_Text statDateText;
+    [SerializeField] private TMP_Text statTodayPointsText;
+    [SerializeField] private TMP_Text statTotalPointsText;
+
+    [Header("Panduan")]
     [SerializeField] private FilterChip[] guideFilters;
     [SerializeField] private GuideCardEntry[] guideCards;
     [SerializeField] private RectTransform panduanContentRect;
 
-    [Header("Statistik (3 Cards)")]
-    [SerializeField] private TMP_Text statDateText;
-    [SerializeField] private TMP_Text statTodayPointsText;
-    [SerializeField] private TMP_Text statTodayCapText;
-    [SerializeField] private TMP_Text statTotalPointsText;
-
-    [Header("Feedback Toast")]
-    [SerializeField] private GameObject toastBanner;
-    [SerializeField] private TMP_Text toastText;
-    [SerializeField] private float toastDuration = 2.2f;
-
-    [Header("AR Loading Overlay")]
+    [Header("Loading")]
     [SerializeField] private GameObject loadingOverlay;
     [SerializeField] private CanvasGroup loadingCanvasGroup;
     [SerializeField] private RectTransform loadingPulseIcon;
     [SerializeField] private Slider loadingBar;
     [SerializeField] private Image loadingFillImage;
     [SerializeField] private TMP_Text loadingStatusText;
-    [SerializeField] private float arPreloadDelay = 0.65f;
 
-    // Cool bone theme colors
-    private static readonly Color ActiveTabText = new Color(0.184f, 0.353f, 0.212f, 1f);      // #2F5A36
-    private static readonly Color ActiveTabAccent = new Color(0.408f, 0.596f, 0.224f, 1f);    // #689839
-    private static readonly Color InactiveTabColor = new Color(0.357f, 0.400f, 0.384f, 1f);   // #5B6662
-    private static readonly Color ChipActiveFill = new Color(0.322f, 0.518f, 0.286f, 1f);     // #528449
-    private static readonly Color ChipActiveBorder = new Color(0.271f, 0.443f, 0.231f, 1f);   // #45713B
-    private static readonly Color ChipActiveText = new Color(1.000f, 0.949f, 0.859f, 1f);     // #FFF2DB
-    private static readonly Color ChipInactiveFill = new Color(1.000f, 1.000f, 1.000f, 1f);   // #FFFFFF
-    private static readonly Color ChipInactiveBorder = new Color(0.835f, 0.863f, 0.886f, 1f); // #D5DCE2
-    private static readonly Color ChipInactiveText = new Color(0.357f, 0.400f, 0.384f, 1f);   // #5B6662
+    private static readonly Color ActiveTextColor = new Color(0.184f, 0.353f, 0.212f, 1f);
+    private static readonly Color InactiveTextColor = new Color(0.357f, 0.400f, 0.384f, 1f);
+    private static readonly Color AccentGreen = new Color(0.408f, 0.596f, 0.224f, 1f);
+    private static readonly Color FilterActiveBg = new Color(0.18f, 0.49f, 0.20f, 1f);
+    private static readonly Color FilterActiveBorder = new Color(0.271f, 0.443f, 0.231f, 1f);
+    private static readonly Color FilterInactiveBg = Color.white;
+    private static readonly Color FilterInactiveBorder = new Color(0.835f, 0.863f, 0.886f, 1f);
+    private static readonly Color FilterActiveText = new Color(0.95f, 0.96f, 0.97f, 1f);
 
-    private readonly Dictionary<int, Coroutine> _punchRoutines = new Dictionary<int, Coroutine>();
-    private Coroutine _tabRoutine;
-    private Coroutine _toastRoutine;
-    private Coroutine _todayCountRoutine;
-    private Coroutine _totalCountRoutine;
-    private Coroutine _pulseRoutine;
-
-    private int _currentTabIndex = -1;
-    private int _pendingTodayTarget;
-    private int _pendingTotalTarget;
-    private float _indicatorTargetX;
-    private bool _hasIndicatorTarget;
+    private int _activeTabIndex;
+    private Vector2 _mascotBasePos;
+    private float _bobTimer;
     private bool _isLoadingScene;
-    private LocalPointsManager _points;
 
+    // Lifecycle
     private void Awake()
     {
-        _points = LocalPointsManager.EnsureInstance();
+        if (mascotSlotRect != null) _mascotBasePos = mascotSlotRect.anchoredPosition;
 
-        if (loadingOverlay != null) loadingOverlay.SetActive(false);
-        if (toastBanner != null) toastBanner.SetActive(false);
-
-        BindNavTabs();
-        BindCaseChips();
-        BindGuideFilters();
-        BindInteractiveCards();
-
-        if (arButton != null)
+        if (navTabs != null)
         {
-            arButton.onClick.AddListener(() =>
+            for (int i = 0; i < navTabs.Length; i++)
             {
-                PlayPunch(arButton.transform);
-                StartArLoad();
-            });
+                int idx = i;
+                if (navTabs[i].button != null)
+                    navTabs[i].button.onClick.AddListener(() => SwitchTab(idx));
+            }
         }
 
-        if (startArCtaButton != null)
-        {
-            startArCtaButton.onClick.AddListener(() =>
-            {
-                PlayPunch(startArCtaButton.transform);
-                StartArLoad();
-            });
-        }
+        if (arButton != null) arButton.onClick.AddListener(OpenArScene);
+        if (startArCtaButton != null) startArCtaButton.onClick.AddListener(OpenArScene);
 
-        if (_points != null)
+        if (guideFilters != null)
         {
-            _points.OnPointsChanged += OnPointsUpdated;
+            for (int i = 0; i < guideFilters.Length; i++)
+            {
+                string cat = guideFilters[i].category;
+                if (guideFilters[i].button != null)
+                    guideFilters[i].button.onClick.AddListener(() => ApplyGuideFilter(cat));
+            }
         }
     }
 
-    private void Start()
+    private void OnEnable()
     {
-        ApplyGuideFilter("Organik");
-        RefreshHeaderPoints();
-        RefreshStatTexts(false);
-        SelectTab(0, true);
+        RefreshStats();
+        SwitchTab(0);
+
+        MainMenuGuideController guideCtrl = FindObjectOfType<MainMenuGuideController>(true);
+        if (guideCtrl != null)
+            guideCtrl.ApplyTab(MainMenuGuideController.GuideTab.Aplikasi);
+        else
+            ApplyGuideFilter("Aplikasi");
     }
 
     private void Update()
     {
-        if (_hasIndicatorTarget && activeTabPill != null)
-        {
-            UiMotionHelper.LerpAnchoredX(activeTabPill, _indicatorTargetX, 15f);
-        }
+        UpdateMascotBobbing();
+        UpdateActivePillPosition();
     }
 
-    private void OnDestroy()
+    // MascotBobbing
+    private void UpdateMascotBobbing()
     {
-        LockStatFinalValues();
-        if (_points != null)
-        {
-            _points.OnPointsChanged -= OnPointsUpdated;
-        }
+        if (mascotSlotRect == null || pageHomepage == null || !pageHomepage.activeInHierarchy) return;
+        _bobTimer += Time.unscaledDeltaTime * bobFrequency;
+        float offsetY = Mathf.Sin(_bobTimer) * bobAmplitude;
+        mascotSlotRect.anchoredPosition = new Vector2(_mascotBasePos.x, _mascotBasePos.y + offsetY);
     }
 
-    // Navigation & smooth tab transitions
-    private void BindNavTabs()
+    // TabSwitching
+    public void SwitchTab(int index)
     {
-        if (navTabs == null) return;
+        _activeTabIndex = Mathf.Clamp(index, 0, 1);
+        bool showHome = _activeTabIndex == 0;
 
-        for (int i = 0; i < navTabs.Length; i++)
+        if (pageHomepage != null) pageHomepage.SetActive(showHome);
+        if (pagePanduan != null) pagePanduan.SetActive(!showHome);
+        if (homepageGroup != null) homepageGroup.alpha = showHome ? 1f : 0f;
+        if (panduanGroup != null) panduanGroup.alpha = showHome ? 0f : 1f;
+
+        if (navTabs != null)
         {
-            int idx = i;
-            if (navTabs[i].button != null)
+            for (int i = 0; i < navTabs.Length; i++)
             {
-                navTabs[i].button.onClick.AddListener(() =>
+                bool isActive = i == _activeTabIndex;
+                if (navTabs[i].label != null)
                 {
-                    PlayPunch(navTabs[idx].button.transform);
-                    SelectTab(idx, false);
-                });
-            }
-        }
-    }
-
-    private void BindInteractiveCards()
-    {
-        if (interactiveCards == null) return;
-
-        for (int i = 0; i < interactiveCards.Length; i++)
-        {
-            Button cardBtn = interactiveCards[i];
-            if (cardBtn != null)
-            {
-                cardBtn.onClick.AddListener(() => PlayPunch(cardBtn.transform));
-            }
-        }
-    }
-
-    public void SelectTab(int tabIndex, bool instant)
-    {
-        if (tabIndex < 0 || tabIndex > 2) return;
-
-        bool changed = tabIndex != _currentTabIndex;
-        _currentTabIndex = tabIndex;
-
-        UpdateNavVisuals(tabIndex, instant);
-
-        if (!changed && !instant) return;
-
-        if (_tabRoutine != null)
-        {
-            StopCoroutine(_tabRoutine);
-            _tabRoutine = null;
-        }
-
-        LockStatFinalValues();
-
-        SetPageActive(pageHomepage, homepageGroup, homepageRect, tabIndex == 0);
-        SetPageActive(pagePanduan, panduanGroup, panduanRect, tabIndex == 1);
-        SetPageActive(pageStatistik, statistikGroup, statistikRect, tabIndex == 2);
-
-        if (!instant)
-        {
-            (RectTransform activeRect, CanvasGroup activeGroup) = GetPageTransform(tabIndex);
-            _tabRoutine = StartCoroutine(UiMotionHelper.TabEnter(activeRect, activeGroup, 14f, 0.16f));
-        }
-
-        if (tabIndex == 1 && panduanContentRect != null)
-        {
-            LayoutRebuilder.ForceRebuildLayoutImmediate(panduanContentRect);
-        }
-
-        if (tabIndex == 2)
-        {
-            if (_points != null) _points.RefreshDate();
-            RefreshStatTexts(!instant);
-        }
-    }
-
-    private void SetPageActive(GameObject page, CanvasGroup group, RectTransform rect, bool active)
-    {
-        if (page != null) page.SetActive(active);
-        if (group != null)
-        {
-            group.alpha = active ? 1f : 0f;
-            group.interactable = active;
-            group.blocksRaycasts = active;
-        }
-        if (rect != null)
-        {
-            rect.anchoredPosition = new Vector2(rect.anchoredPosition.x, 0f);
-        }
-    }
-
-    private (RectTransform rect, CanvasGroup group) GetPageTransform(int index)
-    {
-        switch (index)
-        {
-            case 0: return (homepageRect, homepageGroup);
-            case 1: return (panduanRect, panduanGroup);
-            case 2: return (statistikRect, statistikGroup);
-            default: return (null, null);
-        }
-    }
-
-    private void UpdateNavVisuals(int activeIndex, bool instant)
-    {
-        if (navTabs == null) return;
-
-        for (int i = 0; i < navTabs.Length; i++)
-        {
-            bool active = i == activeIndex;
-            if (navTabs[i].label != null)
-            {
-                navTabs[i].label.enableWordWrapping = false;
-                navTabs[i].label.color = active ? ActiveTabText : InactiveTabColor;
-                navTabs[i].label.fontStyle = active ? FontStyles.Bold : FontStyles.Normal;
-            }
-            if (navTabs[i].iconDot != null)
-            {
-                navTabs[i].iconDot.color = active ? ActiveTabAccent : InactiveTabColor;
+                    navTabs[i].label.fontStyle = isActive ? FontStyles.Bold : FontStyles.Normal;
+                    navTabs[i].label.color = isActive ? ActiveTextColor : InactiveTextColor;
+                }
+                if (navTabs[i].iconDot != null)
+                    navTabs[i].iconDot.color = isActive ? AccentGreen : InactiveTextColor;
             }
         }
 
-        if (activeTabPill != null && activeIndex >= 0 && activeIndex < navTabs.Length && navTabs[activeIndex].button != null)
-        {
-            Canvas.ForceUpdateCanvases();
-            RectTransform tabRect = navTabs[activeIndex].button.GetComponent<RectTransform>();
-            Vector3 localPos = activeTabPill.parent.InverseTransformPoint(tabRect.position);
-            _indicatorTargetX = localPos.x;
-            _hasIndicatorTarget = true;
-
-            activeTabPill.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(120f, tabRect.rect.width));
-            if (instant)
-            {
-                activeTabPill.anchoredPosition = new Vector2(_indicatorTargetX, activeTabPill.anchoredPosition.y);
-            }
-        }
+        if (showHome) RefreshStats();
+        else ApplyGuideFilter("Aplikasi");
     }
 
-    // Homepage ambiguous case chips
-    private void BindCaseChips()
+    private void UpdateActivePillPosition()
     {
-        if (caseChips == null) return;
+        if (activeTabPill == null || navTabs == null || _activeTabIndex >= navTabs.Length) return;
+        Button targetBtn = navTabs[_activeTabIndex].button;
+        if (targetBtn == null) return;
 
-        for (int i = 0; i < caseChips.Length; i++)
-        {
-            CaseChipEntry entry = caseChips[i];
-            if (entry.button != null)
-            {
-                entry.button.onClick.AddListener(() =>
-                {
-                    PlayPunch(entry.button.transform);
-                    SelectTab(1, false);
-                    ApplyGuideFilter(entry.targetCategory);
-                    if (!string.IsNullOrEmpty(entry.hintMessage))
-                    {
-                        ShowToast(entry.hintMessage);
-                    }
-                });
-            }
-        }
+        RectTransform targetRt = targetBtn.GetComponent<RectTransform>();
+        Vector3 localPos = activeTabPill.parent.InverseTransformPoint(targetRt.position);
+        float targetWidth = Mathf.Max(140f, targetRt.rect.width);
+
+        float t = 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime);
+        activeTabPill.anchoredPosition = Vector2.Lerp(activeTabPill.anchoredPosition, new Vector2(localPos.x, 0f), t);
+        float currentWidth = Mathf.Lerp(activeTabPill.rect.width, targetWidth, t);
+        activeTabPill.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, currentWidth);
     }
 
-    // Panduan category filter
-    private void BindGuideFilters()
+    // RefreshStats
+    public void RefreshStats()
     {
-        if (guideFilters == null) return;
+        int todayPoints = 0;
+        int totalPoints = 0;
+        string dateLabel = DateTime.Now.ToString("dd MMM yyyy");
 
-        for (int i = 0; i < guideFilters.Length; i++)
+        LocalPointsManager pm = LocalPointsManager.EnsureInstance();
+        if (pm != null)
         {
-            FilterChip chip = guideFilters[i];
-            if (chip.button != null)
-            {
-                chip.button.onClick.AddListener(() =>
-                {
-                    PlayPunch(chip.button.transform);
-                    ApplyGuideFilter(chip.category);
-                });
-            }
+            pm.RefreshDate();
+            todayPoints = pm.TodayPoints;
+            totalPoints = pm.TotalPoints;
+            dateLabel = pm.GetFormattedTodayDate();
         }
+
+        if (headerTodayPointsText != null) headerTodayPointsText.text = $"{todayPoints} Poin";
+        if (statDateText != null) statDateText.text = dateLabel;
+        if (statTodayPointsText != null) statTodayPointsText.text = todayPoints.ToString();
+        if (statTotalPointsText != null) statTotalPointsText.text = totalPoints.ToString();
     }
 
+    // GuideFilter
     public void ApplyGuideFilter(string category)
     {
         if (guideFilters != null)
@@ -366,18 +218,11 @@ public class MainMenuController : MonoBehaviour
             for (int i = 0; i < guideFilters.Length; i++)
             {
                 bool active = string.Equals(guideFilters[i].category, category, StringComparison.OrdinalIgnoreCase);
-                if (guideFilters[i].fillImage != null)
-                {
-                    guideFilters[i].fillImage.color = active ? ChipActiveFill : ChipInactiveFill;
-                }
-                if (guideFilters[i].borderImage != null)
-                {
-                    guideFilters[i].borderImage.color = active ? ChipActiveBorder : ChipInactiveBorder;
-                }
+                if (guideFilters[i].fillImage != null) guideFilters[i].fillImage.color = active ? FilterActiveBg : FilterInactiveBg;
+                if (guideFilters[i].borderImage != null) guideFilters[i].borderImage.color = active ? FilterActiveBorder : FilterInactiveBorder;
                 if (guideFilters[i].label != null)
                 {
-                    guideFilters[i].label.enableWordWrapping = false;
-                    guideFilters[i].label.color = active ? ChipActiveText : ChipInactiveText;
+                    guideFilters[i].label.color = active ? FilterActiveText : InactiveTextColor;
                     guideFilters[i].label.fontStyle = active ? FontStyles.Bold : FontStyles.Normal;
                 }
             }
@@ -402,105 +247,8 @@ public class MainMenuController : MonoBehaviour
         }
     }
 
-    // Local points sync & Statistik count-up
-    private void OnPointsUpdated()
-    {
-        RefreshHeaderPoints();
-        if (_currentTabIndex == 2)
-        {
-            RefreshStatTexts(true);
-        }
-    }
-
-    private void RefreshHeaderPoints()
-    {
-        if (headerTodayPointsText == null || _points == null) return;
-        headerTodayPointsText.enableWordWrapping = false;
-        headerTodayPointsText.text = $"{_points.TodayPoints} Poin";
-    }
-
-    private void RefreshStatTexts(bool animate)
-    {
-        if (_points == null) return;
-
-        if (statDateText != null)
-        {
-            statDateText.text = _points.GetFormattedTodayDate();
-        }
-        if (statTodayCapText != null)
-        {
-            statTodayCapText.text = $"Batas harian: {_points.DailyCap} poin";
-        }
-
-        _pendingTodayTarget = _points.TodayPoints;
-        _pendingTotalTarget = _points.TotalPoints;
-
-        LockStatFinalValues();
-
-        if (animate && gameObject.activeInHierarchy)
-        {
-            _todayCountRoutine = StartCoroutine(UiMotionHelper.CountUp(statTodayPointsText, _pendingTodayTarget, 0.32f));
-            _totalCountRoutine = StartCoroutine(UiMotionHelper.CountUp(statTotalPointsText, _pendingTotalTarget, 0.38f));
-        }
-        else
-        {
-            if (statTodayPointsText != null) statTodayPointsText.text = _pendingTodayTarget.ToString();
-            if (statTotalPointsText != null) statTotalPointsText.text = _pendingTotalTarget.ToString();
-        }
-    }
-
-    private void LockStatFinalValues()
-    {
-        if (_todayCountRoutine != null)
-        {
-            StopCoroutine(_todayCountRoutine);
-            _todayCountRoutine = null;
-            if (statTodayPointsText != null) statTodayPointsText.text = _pendingTodayTarget.ToString();
-        }
-        if (_totalCountRoutine != null)
-        {
-            StopCoroutine(_totalCountRoutine);
-            _totalCountRoutine = null;
-            if (statTotalPointsText != null) statTotalPointsText.text = _pendingTotalTarget.ToString();
-        }
-    }
-
-    // Press feedback helper
-    private void PlayPunch(Transform target)
-    {
-        if (target == null) return;
-
-        int key = target.GetInstanceID();
-        if (_punchRoutines.TryGetValue(key, out Coroutine running) && running != null)
-        {
-            StopCoroutine(running);
-            target.localScale = Vector3.one;
-        }
-
-        _punchRoutines[key] = StartCoroutine(UiMotionHelper.PunchScale(target, 0.96f, 0.14f));
-    }
-
-    // Toast feedback
-    private void ShowToast(string message)
-    {
-        if (toastBanner == null || toastText == null) return;
-
-        if (_toastRoutine != null) StopCoroutine(_toastRoutine);
-        toastText.enableWordWrapping = false;
-        toastText.text = message;
-        _toastRoutine = StartCoroutine(ToastRoutine());
-    }
-
-    private IEnumerator ToastRoutine()
-    {
-        toastBanner.SetActive(true);
-        yield return new WaitForSecondsRealtime(toastDuration);
-        toastBanner.SetActive(false);
-        _toastRoutine = null;
-    }
-
-    // Async AR scene transition with LoadingOverlay
-    private void StartArLoad()
+    // OpenArScene
+    public void OpenArScene()
     {
         if (_isLoadingScene) return;
         StartCoroutine(LoadArSceneRoutine());
@@ -509,98 +257,28 @@ public class MainMenuController : MonoBehaviour
     private IEnumerator LoadArSceneRoutine()
     {
         _isLoadingScene = true;
-
         if (loadingOverlay != null) loadingOverlay.SetActive(true);
-        if (loadingCanvasGroup != null)
-        {
-            loadingCanvasGroup.alpha = 0f;
-            loadingCanvasGroup.interactable = true;
-            loadingCanvasGroup.blocksRaycasts = true;
-        }
-        if (loadingStatusText != null)
-        {
-            loadingStatusText.enableWordWrapping = false;
-            loadingStatusText.text = "Membuka AR & Scan...";
-        }
-
-        SetLoadingProgress(0f);
-
-        if (_pulseRoutine != null) StopCoroutine(_pulseRoutine);
-        if (loadingPulseIcon != null)
-        {
-            _pulseRoutine = StartCoroutine(UiMotionHelper.PulseLoop(loadingPulseIcon, 0.9f, 1.08f, 3.6f));
-        }
-
-        float elapsed = 0f;
-        float duration = Mathf.Max(0.25f, arPreloadDelay);
-        while (elapsed < duration)
-        {
-            elapsed += Time.unscaledDeltaTime;
-            float t = Mathf.Clamp01(elapsed / duration);
-            if (loadingCanvasGroup != null)
-            {
-                loadingCanvasGroup.alpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t * 2.2f));
-            }
-            SetLoadingProgress(t * 0.72f);
-            yield return null;
-        }
-
         if (loadingCanvasGroup != null) loadingCanvasGroup.alpha = 1f;
-
-        if (string.IsNullOrWhiteSpace(arSceneName) || !Application.CanStreamedLevelBeLoaded(arSceneName))
-        {
-            Debug.LogError(
-                $"[MainMenuController] Scene '{arSceneName}' is not found in Build Settings. " +
-                "Please add it via File > Build Settings or update Ar Scene Name in the Inspector.");
-
-            StopLoadingPulse();
-            if (loadingOverlay != null) loadingOverlay.SetActive(false);
-            _isLoadingScene = false;
-            ShowToast($"Scene '{arSceneName}' belum terdaftar");
-            yield break;
-        }
+        if (loadingStatusText != null) loadingStatusText.text = "Membuka AR & Scan...";
 
         AsyncOperation op = SceneManager.LoadSceneAsync(arSceneName);
         if (op == null)
         {
-            StopLoadingPulse();
-            if (loadingOverlay != null) loadingOverlay.SetActive(false);
             _isLoadingScene = false;
+            if (loadingOverlay != null) loadingOverlay.SetActive(false);
             yield break;
         }
 
         while (!op.isDone)
         {
-            float progress = 0.72f + Mathf.Clamp01(op.progress / 0.9f) * 0.28f;
-            SetLoadingProgress(progress);
+            float progress = Mathf.Clamp01(op.progress / 0.9f);
+            if (loadingBar != null) loadingBar.value = progress;
+            if (loadingPulseIcon != null)
+            {
+                float scale = 1f + Mathf.Sin(Time.unscaledTime * 6f) * 0.12f;
+                loadingPulseIcon.localScale = new Vector3(scale, scale, 1f);
+            }
             yield return null;
-        }
-    }
-
-    private void StopLoadingPulse()
-    {
-        if (_pulseRoutine != null)
-        {
-            StopCoroutine(_pulseRoutine);
-            _pulseRoutine = null;
-        }
-        if (loadingPulseIcon != null)
-        {
-            loadingPulseIcon.localScale = Vector3.one;
-        }
-    }
-
-    private void SetLoadingProgress(float value)
-    {
-        if (loadingBar != null)
-        {
-            loadingBar.minValue = 0f;
-            loadingBar.maxValue = 1f;
-            loadingBar.value = value;
-        }
-        if (loadingFillImage != null)
-        {
-            loadingFillImage.enabled = value > 0.001f;
         }
     }
 }

@@ -6,63 +6,52 @@ using UnityEngine.UI;
 public class ArHudController : MonoBehaviour
 {
     [SerializeField] private Button backButton;
+    [SerializeField] private TMP_Text statusBadgeText;
     [SerializeField] private TMP_Text pointsText;
     [SerializeField] private string mainMenuSceneName = "02_MainMenu";
 
-    private LocalPointsManager _points;
+    private bool _bound;
 
-    private void Awake()
+    // Lifecycle
+    private void OnEnable()
     {
-        if (backButton != null)
+        if (!_bound && backButton != null)
         {
-            backButton.onClick.AddListener(OnBackClicked);
-        }
-    }
-
-    private void Start()
-    {
-        _points = LocalPointsManager.Instance != null
-            ? LocalPointsManager.Instance
-            : FindObjectOfType<LocalPointsManager>();
-
-        if (_points != null)
-        {
-            _points.OnPointsChanged += RefreshPoints;
+            backButton.onClick.AddListener(ReturnToMainMenu);
+            _bound = true;
         }
 
+        LocalPointsManager pm = LocalPointsManager.EnsureInstance();
+        if (pm != null) pm.RefreshDate();
         RefreshPoints();
     }
 
-    private void OnDestroy()
+    private void OnDisable()
     {
-        if (_points != null)
+        if (_bound && backButton != null)
         {
-            _points.OnPointsChanged -= RefreshPoints;
+            backButton.onClick.RemoveListener(ReturnToMainMenu);
         }
+        _bound = false;
     }
 
+    // HudUpdates
     public void RefreshPoints()
     {
-        if (pointsText == null)
-        {
-            return;
-        }
-
-        pointsText.enableWordWrapping = false;
-        int value = _points != null ? _points.TodayPoints : 0;
-        pointsText.text = $"{value} Poin";
+        int todayPoints = 0;
+        LocalPointsManager pm = LocalPointsManager.EnsureInstance();
+        if (pm != null) todayPoints = pm.TodayPoints;
+        if (pointsText != null) pointsText.text = $"{todayPoints} Poin";
     }
 
-    private void OnBackClicked()
+    public void SetStatus(string status)
     {
-        if (string.IsNullOrWhiteSpace(mainMenuSceneName) || !Application.CanStreamedLevelBeLoaded(mainMenuSceneName))
-        {
-            Debug.LogError(
-                $"[ArHudController] Scene '{mainMenuSceneName}' is not found in Build Settings. " +
-                "Please add it via File > Build Settings.");
-            return;
-        }
+        if (statusBadgeText != null) statusBadgeText.text = status;
+    }
 
-        SceneManager.LoadSceneAsync(mainMenuSceneName);
+    // Navigation
+    public void ReturnToMainMenu()
+    {
+        SceneManager.LoadScene(mainMenuSceneName);
     }
 }
