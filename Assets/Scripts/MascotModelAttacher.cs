@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 // Memasang model 3D Raku ke root MascotPlaceholder saat runtime.
 //
@@ -103,19 +104,99 @@ public static class MascotModelAttacher
         return wrapper;
     }
 
-    // Bubble prefab berukuran 400x200 dengan skala 0,002, alias
-    // 0,8 x 0,4 meter, jauh lebih besar dari Raku yang 0,33 meter.
-    // Skala 0,0009 membuatnya sekitar 0,36 x 0,18 meter di atas kepala.
+    // Bubble digambar prosedural oleh MascotBubble sebagai satu
+    // bentuk menyatu. Di sini cukup siapkan canvas, tunas sprite di
+    // kiri atas, dan posisi teks awal.
     private static void ResizeBubble(GameObject mascotRoot)
     {
-        Transform bubbleCanvas = mascotRoot.transform.Find("BubbleRoot/BubbleCanvas");
+        Transform bubbleCanvas = mascotRoot.transform.Find("BubbleCanvas");
         if (bubbleCanvas == null) return;
 
         bubbleCanvas.localScale = new Vector3(0.0009f, 0.0009f, 0.0009f);
 
         RectTransform rect = bubbleCanvas as RectTransform;
         if (rect != null)
-            rect.anchoredPosition = new Vector2(0f, 0.45f);
+        {
+            rect.sizeDelta = new Vector2(360f, 276f);
+            rect.anchoredPosition = new Vector2(0f, 0.5f);
+        }
+
+        Image bubbleImage = bubbleCanvas.GetComponentInChildren<Image>(true);
+        if (bubbleImage == null) return;
+        Transform bubbleRoot = bubbleImage.transform;
+
+        Image sprout = GetOrCreateBubblePart(bubbleRoot, "BubbleSprout", "Mascot/bubble-sprout");
+        if (sprout != null)
+        {
+            RectTransform sproutRect = sprout.rectTransform;
+            sproutRect.anchorMin = new Vector2(0f, 1f);
+            sproutRect.anchorMax = new Vector2(0f, 1f);
+            sproutRect.pivot = new Vector2(0.5f, 0.5f);
+            sproutRect.sizeDelta = new Vector2(92f, 50f);
+            // Tunas duduk di garis outline atas, tidak masuk area krem.
+            sproutRect.anchoredPosition = new Vector2(58f, 18f);
+        }
+
+        Transform bubbleText = FindDeep(bubbleCanvas, "BubbleText");
+        RectTransform textRect = bubbleText as RectTransform;
+        if (textRect != null)
+        {
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = new Vector2(32f, 70f);
+            textRect.offsetMax = new Vector2(-32f, -16f);
+            textRect.SetAsLastSibling();
+        }
+    }
+
+    private static Sprite LoadSprite(string resourcePath)
+    {
+        Sprite sprite = Resources.Load<Sprite>(resourcePath);
+        if (sprite != null) return sprite;
+
+        Texture2D texture = Resources.Load<Texture2D>(resourcePath);
+        if (texture == null)
+        {
+            Debug.LogWarning("[Mascot] Aset bubble tidak ditemukan di Resources/" + resourcePath + ".");
+            return null;
+        }
+        return Sprite.Create(
+            texture,
+            new Rect(0f, 0f, texture.width, texture.height),
+            new Vector2(0.5f, 0.5f),
+            100f);
+    }
+
+    private static Image GetOrCreateBubblePart(Transform parent, string partName, string resourcePath)
+    {
+        Transform existing = parent.Find(partName);
+        Image image = existing != null ? existing.GetComponent<Image>() : null;
+        if (image == null)
+        {
+            GameObject part = new GameObject(partName, typeof(RectTransform), typeof(Image));
+            part.transform.SetParent(parent, false);
+            image = part.GetComponent<Image>();
+        }
+
+        Sprite sprite = LoadSprite(resourcePath);
+        if (sprite != null)
+        {
+            image.sprite = sprite;
+            image.color = Color.white;
+            image.type = Image.Type.Simple;
+            image.preserveAspect = false;
+        }
+        image.raycastTarget = false;
+        return image;
+    }
+
+    private static Transform FindDeep(Transform parent, string childName)
+    {
+        foreach (Transform child in parent.GetComponentsInChildren<Transform>(true))
+        {
+            if (child.name == childName) return child;
+        }
+        return null;
     }
 
     // Atlas tekstur Raku dipasang sebagai Base Map material URP Unlit.
