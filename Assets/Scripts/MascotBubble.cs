@@ -1,29 +1,53 @@
-using System.Collections;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 public class MascotBubble : MonoBehaviour
 {
     [SerializeField] private GameObject bubbleRoot;
     [SerializeField] private TMP_Text bubbleText;
-    [SerializeField] private float charDelay = 0.025f;
+    [SerializeField] private RectTransform layoutRoot;
 
-    private Coroutine _routine;
-
-    public void ShowMessage(string message)
+    // Lifecycle
+    private void Awake()
     {
-        bubbleRoot.SetActive(true);
-        if (_routine != null) StopCoroutine(_routine);
-        _routine = StartCoroutine(TypeText(message));
+        if (bubbleRoot == null) bubbleRoot = gameObject;
+        if (layoutRoot == null && bubbleRoot != null)
+        {
+            layoutRoot = bubbleRoot.GetComponent<RectTransform>();
+        }
     }
 
-    private IEnumerator TypeText(string fullText)
+    // PublicAPI
+    public void ShowMessage(string message)
     {
-        bubbleText.text = "";
-        foreach (char c in fullText)
+        SetText(message);
+        SetVisible(!string.IsNullOrWhiteSpace(message));
+    }
+
+    public void SetText(string message)
+    {
+        if (bubbleText != null)
         {
-            bubbleText.text += c;
-            yield return new WaitForSeconds(charDelay);
+            bubbleText.text = message ?? string.Empty;
         }
+
+        if (layoutRoot != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(layoutRoot);
+        }
+    }
+
+    public void SetVisible(bool visible)
+    {
+        if (bubbleRoot != null)
+        {
+            bubbleRoot.SetActive(visible);
+        }
+    }
+
+    public void Hide()
+    {
+        SetVisible(false);
     }
 }

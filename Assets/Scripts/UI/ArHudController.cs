@@ -10,42 +10,43 @@ public class ArHudController : MonoBehaviour
     [SerializeField] private TMP_Text pointsText;
     [SerializeField] private string mainMenuSceneName = "02_MainMenu";
 
-    // Lifecycle
-    private void Awake()
-    {
-        if (backButton != null)
-        {
-            backButton.onClick.AddListener(ReturnToMainMenu);
-        }
-    }
+    private bool _bound;
 
+    // Lifecycle
     private void OnEnable()
     {
+        if (!_bound && backButton != null)
+        {
+            backButton.onClick.AddListener(ReturnToMainMenu);
+            _bound = true;
+        }
+
+        LocalPointsManager pm = LocalPointsManager.EnsureInstance();
+        if (pm != null) pm.RefreshDate();
         RefreshPoints();
+    }
+
+    private void OnDisable()
+    {
+        if (_bound && backButton != null)
+        {
+            backButton.onClick.RemoveListener(ReturnToMainMenu);
+        }
+        _bound = false;
     }
 
     // HudUpdates
     public void RefreshPoints()
     {
         int todayPoints = 0;
-        LocalPointsManager pm = FindObjectOfType<LocalPointsManager>();
-        if (pm != null)
-        {
-            todayPoints = pm.TodayPoints;
-        }
-
-        if (pointsText != null)
-        {
-            pointsText.text = $"{todayPoints} Poin";
-        }
+        LocalPointsManager pm = LocalPointsManager.EnsureInstance();
+        if (pm != null) todayPoints = pm.TodayPoints;
+        if (pointsText != null) pointsText.text = $"{todayPoints} Poin";
     }
 
     public void SetStatus(string status)
     {
-        if (statusBadgeText != null)
-        {
-            statusBadgeText.text = status;
-        }
+        if (statusBadgeText != null) statusBadgeText.text = status;
     }
 
     // Navigation
