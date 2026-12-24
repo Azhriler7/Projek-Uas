@@ -1,10 +1,10 @@
 using System;
 using System.Collections;
 using System.Text;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
-using TMPro;
 
 public class WasteScanController : MonoBehaviour
 {
@@ -42,7 +42,7 @@ public class WasteScanController : MonoBehaviour
     [SerializeField] private string modelName = "gemini-3.5-flash-lite";
     [SerializeField] private string apiKey = "";
     [SerializeField] private int scanPointsReward = 10;
-    [SerializeField] private int maxOutputTokens = 180;
+    [SerializeField] private int maxOutputTokens = 140;
     [SerializeField] private int requestTimeoutSeconds = 20;
     [SerializeField, Range(30, 90)] private int jpegQuality = 70;
     [SerializeField] private int maxCaptureDimension = 768;
@@ -109,17 +109,13 @@ public class WasteScanController : MonoBehaviour
         if (modeToggleLabel == null && modeToggleButton != null)
             modeToggleLabel = modeToggleButton.GetComponentInChildren<TMP_Text>(true);
 
-        // Wajib kosong saat start
         ForceHideMascotAtStart();
     }
 
     private void OnEnable()
     {
         BindListeners();
-        if (!_isScanning)
-        {
-            ApplyModeState(ScanModeState.ChatIdle);
-        }
+        if (!_isScanning) ApplyModeState(ScanModeState.ChatIdle);
         RefreshButtonLabels();
     }
 
@@ -168,38 +164,14 @@ public class WasteScanController : MonoBehaviour
         _groundConfirmed = false;
         _autoSpawnedOnce = false;
         _groundStableTimer = 0f;
-
-        ApplyMascotVisibility(false, false, false);
+        ApplyMascotVisibility(false, false);
         if (mascotBubble != null) mascotBubble.Hide();
-    }
-
-    // Panggil dari hook PlaneFinder / ContentPositioningBehaviour saat ground valid terdeteksi
-    public void NotifyGroundDetected(Vector3 worldPos, Quaternion worldRot)
-    {
-        _groundConfirmed = true;
-        if (vuforiaGroundStage != null)
-        {
-            vuforiaGroundStage.position = worldPos;
-            vuforiaGroundStage.rotation = worldRot;
-        }
-        if (arMascotRoot != null)
-        {
-            arMascotRoot.transform.SetPositionAndRotation(worldPos, worldRot);
-        }
-    }
-
-    public void NotifyGroundLost()
-    {
-        _groundConfirmed = false;
-        _groundStableTimer = 0f;
     }
 
     public void OnContentPlaced(GameObject placedContent)
     {
         if (placedContent != null && arMascotRoot == null)
-        {
             arMascotRoot = placedContent;
-        }
 
         Transform source = vuforiaGroundStage != null
             ? vuforiaGroundStage
@@ -208,14 +180,26 @@ public class WasteScanController : MonoBehaviour
         NotifyGroundDetected(source.position, source.rotation);
     }
 
+    public void NotifyGroundDetected(Vector3 worldPos, Quaternion worldRot)
+    {
+        _groundConfirmed = true;
+        if (vuforiaGroundStage != null)
+            vuforiaGroundStage.SetPositionAndRotation(worldPos, worldRot);
+        if (arMascotRoot != null)
+            arMascotRoot.transform.SetPositionAndRotation(worldPos, worldRot);
+    }
+
+    public void NotifyGroundLost()
+    {
+        _groundConfirmed = false;
+        _groundStableTimer = 0f;
+    }
+
     private void EvaluateGroundAutoSpawn()
     {
         if (_autoSpawnedOnce || _userManuallyUnspawned || _isMascotSpawned || _isScanning) return;
-
-        bool anchorHasContent = vuforiaMascotAnchor != null && vuforiaMascotAnchor.transform.childCount > 0 && vuforiaMascotAnchor.gameObject.activeInHierarchy;
-        bool ready = _groundConfirmed || anchorHasContent;
-
-        if (!ready)
+        bool anchorReady = vuforiaMascotAnchor != null && vuforiaMascotAnchor.transform.childCount > 0 && vuforiaMascotAnchor.gameObject.activeInHierarchy;
+        if (!_groundConfirmed && !anchorReady)
         {
             _groundStableTimer = 0f;
             return;
@@ -225,7 +209,7 @@ public class WasteScanController : MonoBehaviour
         if (_groundStableTimer >= 0.35f)
         {
             _autoSpawnedOnce = true;
-            ApplyMascotVisibility(true, false, true);
+            ApplyMascotVisibility(true, true);
         }
     }
 
@@ -234,7 +218,7 @@ public class WasteScanController : MonoBehaviour
         if (_isMascotSpawned)
         {
             _userManuallyUnspawned = true;
-            ApplyMascotVisibility(false, false, false);
+            ApplyMascotVisibility(false, false);
         }
         else
         {
@@ -250,31 +234,23 @@ public class WasteScanController : MonoBehaviour
         {
             Vector3 flatForward = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
             if (flatForward.sqrMagnitude < 0.001f) flatForward = cam.transform.forward.normalized;
-
             Vector3 targetPos = cam.transform.position + flatForward * frontSpawnDistance + Vector3.up * frontSpawnVerticalOffset;
             Quaternion targetRot = Quaternion.LookRotation(-flatForward, Vector3.up);
             arMascotRoot.transform.SetPositionAndRotation(targetPos, targetRot);
         }
-
-        ApplyMascotVisibility(true, true, true);
+        ApplyMascotVisibility(true, true);
     }
 
-    private void ApplyMascotVisibility(bool visible, bool placeInFront, bool showGreeting)
+    private void ApplyMascotVisibility(bool visible, bool showGreeting)
     {
         _isMascotSpawned = visible;
-
         if (arMascotRoot != null) arMascotRoot.SetActive(visible);
         if (mascotSlotObject != null) mascotSlotObject.SetActive(visible);
-
-        if (visible && placeInFront && arMascotRoot == null && mascotSlotRect != null)
-        {
-            mascotSlotRect.anchoredPosition = chatMascotAnchoredPos;
-        }
 
         if (mascotBubble != null)
         {
             if (visible && showGreeting && _currentState == ScanModeState.ChatIdle)
-                mascotBubble.ShowMessage("Haloo! Raku siap bantu scan sampah.");
+                mascotBubble.ShowMessage("Haloo, aku Raku! Siap bantu pilah sampah.");
             else if (!visible && !_isScanning)
                 mascotBubble.Hide();
         }
@@ -286,10 +262,7 @@ public class WasteScanController : MonoBehaviour
     public void OnModeToggleClicked()
     {
         if (_isScanning) return;
-        ScanModeState next = _currentState == ScanModeState.ChatIdle
-            ? ScanModeState.ScanFraming
-            : ScanModeState.ChatIdle;
-        ApplyModeState(next);
+        ApplyModeState(_currentState == ScanModeState.ChatIdle ? ScanModeState.ScanFraming : ScanModeState.ChatIdle);
     }
 
     public void CancelFramingToChat()
@@ -317,14 +290,10 @@ public class WasteScanController : MonoBehaviour
         }
 
         if (isFraming && hideBubbleDuringFraming && !_isScanning && mascotBubble != null)
-        {
             mascotBubble.Hide();
-        }
 
         if (hudController != null)
-        {
-            hudController.SetStatus(isFraming ? "Framing Scan" : "RAG Siap");
-        }
+            hudController.SetStatus(isFraming ? "Mode Scan" : "RAG Siap");
 
         RefreshButtonLabels();
     }
@@ -332,21 +301,16 @@ public class WasteScanController : MonoBehaviour
     private void RefreshButtonLabels()
     {
         if (spawnToggleLabel != null)
-            spawnToggleLabel.text = _isMascotSpawned ? "Unspawn" : "Spawn Maskot";
-
+            spawnToggleLabel.text = _isMascotSpawned ? "Sembunyikan" : "Spawn Maskot";
         if (modeToggleLabel != null)
-            modeToggleLabel.text = _currentState == ScanModeState.ScanFraming ? "Ke Chat" : "Framing";
+            modeToggleLabel.text = _currentState == ScanModeState.ScanFraming ? "Ke Chat" : "Mode Scan";
     }
 
     // ScanAction
     public void OnScanButtonClicked()
     {
         if (_isScanning) return;
-
-        if (_currentState != ScanModeState.ScanFraming)
-        {
-            ApplyModeState(ScanModeState.ScanFraming);
-        }
+        if (_currentState != ScanModeState.ScanFraming) ApplyModeState(ScanModeState.ScanFraming);
 
         _activeRequestId++;
         _activeScanCoroutine = StartCoroutine(CaptureAndScanRoutine(_activeRequestId));
@@ -418,8 +382,6 @@ public class WasteScanController : MonoBehaviour
 
         try
         {
-            // TODO: Jika ARCamera Vuforia di Android tidak merender feed kamera ke RenderTexture,
-            // ganti sumber ke frame buffer Vuforia camera hook.
             cam.targetTexture = rt;
             cam.Render();
             RenderTexture.active = rt;
@@ -465,15 +427,16 @@ public class WasteScanController : MonoBehaviour
 
             if (req.result == UnityWebRequest.Result.Success)
             {
-                string reply = ExtractReplyText(req.downloadHandler.text);
-                if (string.IsNullOrWhiteSpace(reply))
+                string rawReply = ExtractReplyText(req.downloadHandler.text);
+                string cleanReply = MascotBubble.SanitizePlainText(rawReply);
+                if (string.IsNullOrWhiteSpace(cleanReply))
                 {
                     ShowBubbleFallback("Objek belum terbaca jelas. Dekatkan sampah lalu scan ulang.", "Coba Lagi");
                     FinishScan(requestId, false);
                     yield break;
                 }
 
-                ShowBubbleMessage(reply);
+                ShowBubbleMessage(cleanReply);
                 TryAwardScanPointsOnce();
                 if (hudController != null) hudController.SetStatus("RAG Siap");
                 FinishScan(requestId, true);
@@ -503,14 +466,13 @@ public class WasteScanController : MonoBehaviour
     // PromptAndParsing
     private static string BuildSystemInstruction()
     {
-        return "Kamu adalah Raku, maskot edukasi pilah sampah kampus. Prioritaskan bukti visual foto dan aturan pilah kampus " +
-               "(Organik, Anorganik, B3; perhatikan kontaminasi seperti cup kopi & kardus berminyak). " +
+        return "Asisten pilah sampah kampus bernama Raku. Balas teks polos Bahasa Indonesia saja tanpa markdown, tanpa tanda bintang, dan tanpa emoji atau emotikon. " +
                "Gunakan label baseline (sampah-B3, sampah-Elektronik, sampah-anorganik, sampah-organik) hanya sebagai acuan istilah.";
     }
 
     private static string BuildCampusRagPrompt()
     {
-        return "Klasifikasikan sampah di foto. Perhatikan kasus ambigu seperti cup kopi berlapis plastik & kardus berminyak (rawan kontaminasi). " +
+        return "Klasifikasikan sampah di foto. Perhatikan kontaminasi seperti cup kopi berlapis plastik dan kardus berminyak. " +
                "Balas 1 baris ringkas: [Nama sampah] - [Organik/Anorganik/B3]. [1 kalimat alasan singkat]";
     }
 
@@ -533,7 +495,7 @@ public class WasteScanController : MonoBehaviour
             if (sb.Length > 0) sb.Append(' ');
             sb.Append(t.Trim());
         }
-        return sb.ToString().Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ").Trim();
+        return sb.ToString().Trim();
     }
 
     private static string BuildHttpErrorMessage(long responseCode)
@@ -584,7 +546,7 @@ public class WasteScanController : MonoBehaviour
 
     private void ShowBubbleMessage(string message)
     {
-        if (mascotBubble != null) mascotBubble.ShowMessage(message);
+        if (mascotBubble != null) mascotBubble.ShowMessage(MascotBubble.SanitizePlainText(message));
     }
 
     private string ResolveApiKey()
@@ -602,4 +564,3 @@ public class WasteScanController : MonoBehaviour
     private static string EscapeJson(string s) =>
         s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "");
 }
-

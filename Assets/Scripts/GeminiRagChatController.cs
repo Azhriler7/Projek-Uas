@@ -36,7 +36,7 @@ public class GeminiRagChatController : MonoBehaviour
     [SerializeField] private string modelName = "gemini-3.5-flash-lite";
     [SerializeField] private string apiKey = "";
     [SerializeField] private int pointsPerValidReply = 5;
-    [SerializeField] private int maxOutputTokens = 180;
+    [SerializeField] private int maxOutputTokens = 160;
     [SerializeField] private float chatPointCooldownSeconds = 3f;
 
     [Header("AR & UI References")]
@@ -92,10 +92,7 @@ public class GeminiRagChatController : MonoBehaviour
     private void UnbindListeners()
     {
         if (!_listenersBound) return;
-        if (sendButton != null)
-        {
-            sendButton.onClick.RemoveListener(OnSendClicked);
-        }
+        if (sendButton != null) sendButton.onClick.RemoveListener(OnSendClicked);
         _listenersBound = false;
     }
 
@@ -118,7 +115,7 @@ public class GeminiRagChatController : MonoBehaviour
         string resolvedKey = ResolveApiKey();
         if (string.IsNullOrEmpty(resolvedKey))
         {
-            ShowReply("API Key belum diisi di Inspector atau Environment.");
+            ShowReply("API Key belum diisi di Inspector atau GEMINI_API_KEY.");
             return;
         }
 
@@ -149,8 +146,9 @@ public class GeminiRagChatController : MonoBehaviour
 
             if (req.result == UnityWebRequest.Result.Success)
             {
-                string reply = ExtractReplyText(req.downloadHandler.text);
-                ShowReply(string.IsNullOrWhiteSpace(reply) ? "Maaf, coba tanyakan lagi." : reply);
+                string rawReply = ExtractReplyText(req.downloadHandler.text);
+                string cleanReply = MascotBubble.SanitizePlainText(rawReply);
+                ShowReply(string.IsNullOrWhiteSpace(cleanReply) ? "Maaf, coba tanyakan lagi." : cleanReply);
                 TryAwardPointsOnce();
                 SetHudStatus("RAG Siap");
             }
@@ -158,7 +156,7 @@ public class GeminiRagChatController : MonoBehaviour
             {
                 ShowReply("Koneksi gagal. Coba lagi.");
                 SetHudStatus("Offline");
-                Debug.LogWarning($"[GeminiRagChatController] Request error ({req.responseCode}): {req.error}");
+                Debug.LogWarning($"[GeminiRagChatController] HTTP {req.responseCode}: {req.error}");
             }
         }
 
@@ -170,14 +168,14 @@ public class GeminiRagChatController : MonoBehaviour
     private string BuildRequestBodyJson(string userPrompt)
     {
         string sys =
-            "Kamu adalah Raku, maskot edukasi pilah sampah kampus. Jawab singkat dalam Bahasa Indonesia " +
-            "berdasarkan aturan Organik, Anorganik, dan B3 (termasuk kontaminasi cup kopi & kardus berminyak). " +
-            "Gunakan label baseline (sampah-B3, sampah-Elektronik, sampah-anorganik, sampah-organik) hanya sebagai referensi istilah.";
+            "Kamu adalah Raku, maskot edukasi pilah sampah kampus. " +
+            "Jawab sangat singkat (1 sampai 2 kalimat) dalam Bahasa Indonesia polos tanpa markdown, tanpa tanda bintang, tanpa pagar, dan tanpa emoji atau emotikon. " +
+            "Gunakan aturan pilah kampus: Organik, Anorganik, dan B3, termasuk kontaminasi cup kopi dan kardus berminyak.";
 
         return "{" +
                $"\"systemInstruction\":{{\"parts\":[{{\"text\":\"{EscapeJson(sys)}\"}}]}}," +
                "\"contents\":[{\"parts\":[{\"text\":\"" + EscapeJson(userPrompt) + "\"}]}]," +
-               $"\"generationConfig\":{{\"maxOutputTokens\":{Mathf.Max(32, maxOutputTokens)},\"temperature\":0.3}}" +
+               $"\"generationConfig\":{{\"maxOutputTokens\":{Mathf.Max(32, maxOutputTokens)},\"temperature\":0.25}}" +
                "}";
     }
 
@@ -189,24 +187,16 @@ public class GeminiRagChatController : MonoBehaviour
 
         float now = Time.unscaledTime;
         if (chatPointCooldownSeconds > 0f && now - _lastPointAwardTime < chatPointCooldownSeconds)
-        {
             return;
-        }
 
         LocalPointsManager pm = LocalPointsManager.EnsureInstance();
         if (pm != null && pointsPerValidReply > 0)
         {
             int granted = pm.AwardRagChatPoints(pointsPerValidReply);
-            if (granted > 0)
-            {
-                _lastPointAwardTime = now;
-            }
+            if (granted > 0) _lastPointAwardTime = now;
         }
 
-        if (hudController != null)
-        {
-            hudController.RefreshPoints();
-        }
+        if (hudController != null) hudController.RefreshPoints();
     }
 
     // Helpers
@@ -225,8 +215,9 @@ public class GeminiRagChatController : MonoBehaviour
 
     private void ShowReply(string message)
     {
-        if (bannerText != null) bannerText.text = message;
-        if (mascotBubble != null) mascotBubble.ShowMessage(message);
+        string clean = MascotBubble.SanitizePlainText(message);
+        if (mascotBubble != null) mascotBubble.ShowMessage(clean);
+        if (bannerText != null) bannerText.text = _isRequestInFlight ? "Memproses..." : "RAG Siap";
     }
 
     private void SetHudStatus(string status)
@@ -242,7 +233,6 @@ public class GeminiRagChatController : MonoBehaviour
     private static string ExtractReplyText(string json)
     {
         if (string.IsNullOrWhiteSpace(json)) return string.Empty;
-
         GeminiResponse parsed;
         try { parsed = JsonUtility.FromJson<GeminiResponse>(json); }
         catch { return string.Empty; }
@@ -254,10 +244,10 @@ public class GeminiRagChatController : MonoBehaviour
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < content.parts.Length; i++)
         {
-            string partText = content.parts[i].text;
-            if (string.IsNullOrWhiteSpace(partText)) continue;
-            if (sb.Length > 0) sb.Append('\n');
-            sb.Append(partText.Trim());
+            string t = content.parts[i].text;
+            if (string.IsNullOrWhiteSpace(t)) continue;
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(t.Trim());
         }
         return sb.ToString().Trim();
     }
