@@ -21,15 +21,15 @@ public static class MascotRagHudBuilder
     private const float TopBarHeight = 120f;
     private const float ChatPanelHeight = 132f;
     private const float ChatPanelBottomMargin = 16f;
+    private const float FallbackSpawnGap = 24f;
 
-    // Cool bone + mascot accent palette (semi-transparent for live AR camera)
-    private static readonly Color TopBarBg = new Color(0.973f, 0.976f, 0.980f, 0.88f);      // #F8F9FA
-    private static readonly Color PanelBg = new Color(0.973f, 0.976f, 0.980f, 0.90f);       // #F8F9FA
-    private static readonly Color CardBg = new Color(1.000f, 1.000f, 1.000f, 0.94f);        // #FFFFFF
-    private static readonly Color BorderCool = new Color(0.835f, 0.863f, 0.886f, 0.95f);    // #D5DCE2
+    private static readonly Color TopBarBg = new Color(0.973f, 0.976f, 0.980f, 0.88f);
+    private static readonly Color PanelBg = new Color(0.973f, 0.976f, 0.980f, 0.90f);
+    private static readonly Color CardBg = new Color(1.000f, 1.000f, 1.000f, 0.94f);
+    private static readonly Color BorderCool = new Color(0.835f, 0.863f, 0.886f, 0.95f);
     private static readonly Color TextPrimary = HexColor("#1E2623");
     private static readonly Color TextSecondary = HexColor("#5B6662");
-    private static readonly Color BadgeBgGreen = new Color(0.906f, 0.937f, 0.914f, 0.95f);  // #E7EFE9
+    private static readonly Color BadgeBgGreen = new Color(0.906f, 0.937f, 0.914f, 0.95f);
     private static readonly Color BadgeTextGreen = HexColor("#2F5A36");
     private static readonly Color Syal = HexColor("#528449");
     private static readonly Color BatangTunas = HexColor("#689839");
@@ -42,6 +42,7 @@ public static class MascotRagHudBuilder
     private static Sprite _pillSprite;
     private static Sprite _pillBorderSprite;
 
+    // PatchMascotRagHud
     [MenuItem("Tools/EcoSort/Patch 03_MascotRag HUD")]
     public static void PatchMascotRagHud()
     {
@@ -64,25 +65,18 @@ public static class MascotRagHudBuilder
         _pillSprite = AssetDatabase.LoadAssetAtPath<Sprite>(PillSpritePath);
         _pillBorderSprite = AssetDatabase.LoadAssetAtPath<Sprite>(PillBorderSpritePath);
 
-        if (_cardSprite == null || _cardBorderSprite == null || _pillSprite == null || _pillBorderSprite == null)
-        {
-            Debug.LogWarning("[MascotRagHudBuilder] Some EcoUI sprites are missing; run 'Tools/EcoSort/Build 02_MainMenu' first for crisp rounded borders.");
-        }
-
         EnsureSingleEventSystem();
 
-        // Keep ARCamera, Ground Plane, Plane Finder, MascotPlaceholder & AR scripts untouched
         GameObject canvasObj = GameObject.Find("HUD_Canvas");
         if (canvasObj == null)
         {
-            Debug.LogError("[MascotRagHudBuilder] 'HUD_Canvas' not found in 03_MascotRag.unity. Aborting patch.");
+            Debug.LogError("[MascotRagHudBuilder] 'HUD_Canvas' not found in 03_MascotRag.unity.");
             return;
         }
 
         ConfigureCanvas(canvasObj);
         RectTransform safeAreaRect = EnsureSafeAreaRoot(canvasObj.transform);
 
-        // Locate existing HUD elements before reparenting (never destroy core controls)
         Transform bottomPanelTr = FindChildRecursive(canvasObj.transform, "BottomChatPanel");
         Transform inputFieldTr = FindChildRecursive(canvasObj.transform, "InputField");
         Transform sendBtnTr = FindChildRecursive(canvasObj.transform, "SendButton");
@@ -90,21 +84,19 @@ public static class MascotRagHudBuilder
             ?? FindChildRecursive(canvasObj.transform, "SpawnButton");
         Transform bannerTextTr = FindChildRecursive(canvasObj.transform, "BannerText");
 
-        // Move preserved elements out to SafeAreaRoot first so rebuilding TopBar never touches them
         if (bottomPanelTr != null) bottomPanelTr.SetParent(safeAreaRect, false);
         if (spawnBtnTr != null) spawnBtnTr.SetParent(safeAreaRect, false);
         if (bannerTextTr != null) bannerTextTr.SetParent(safeAreaRect, false);
 
-        (RectTransform topBarRect, Button backBtn, TMP_Text pointsText) = RebuildTopBar(safeAreaRect);
+        (RectTransform topBarRect, Button backBtn, TMP_Text statusBadgeText, TMP_Text pointsText) = RebuildTopBar(safeAreaRect);
 
-        PatchBannerText(bannerTextTr, safeAreaRect);
-        PatchFallbackSpawnButton(spawnBtnTr, safeAreaRect);
-        RectTransform chatPanelRect = PatchBottomChatPanel(bottomPanelTr, inputFieldTr, sendBtnTr, safeAreaRect);
+        PatchBannerText(bannerTextTr);
+        PatchFallbackSpawnButton(spawnBtnTr);
+        RectTransform chatPanelRect = PatchBottomChatPanel(bottomPanelTr, inputFieldTr, sendBtnTr);
 
-        VerifyAndRepairArReferences(inputFieldTr, bannerTextTr);
-        WireArHudController(canvasObj, backBtn, pointsText);
+        VerifyAndRepairArReferences(inputFieldTr, bannerTextTr, sendBtnTr);
+        WireArHudController(canvasObj, backBtn, statusBadgeText, pointsText);
 
-        // Deterministic layout rebuild before saving
         Canvas.ForceUpdateCanvases();
         if (topBarRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(topBarRect);
         if (chatPanelRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(chatPanelRect);
@@ -115,10 +107,10 @@ public static class MascotRagHudBuilder
         EditorSceneManager.SaveScene(scene);
         AssetDatabase.SaveAssets();
 
-        Debug.Log("[MascotRagHudBuilder] Patched 03_MascotRag HUD successfully without touching Vuforia AR objects.");
+        Debug.Log("[MascotRagHudBuilder] Patched 03_MascotRag HUD successfully.");
     }
 
-    // EventSystem with single InputSystemUIInputModule
+    // EventSystemAndCanvas
     private static void EnsureSingleEventSystem()
     {
         EventSystem[] systems = UnityEngine.Object.FindObjectsOfType<EventSystem>(true);
@@ -146,7 +138,6 @@ public static class MascotRagHudBuilder
         }
     }
 
-    // Canvas & SafeAreaRoot setup
     private static void ConfigureCanvas(GameObject canvasObj)
     {
         Canvas canvas = canvasObj.GetComponent<Canvas>();
@@ -171,17 +162,11 @@ public static class MascotRagHudBuilder
     private static RectTransform EnsureSafeAreaRoot(Transform canvasTransform)
     {
         Transform existing = canvasTransform.Find("SafeAreaRoot");
-        GameObject safeAreaObj;
+        GameObject safeAreaObj = existing != null
+            ? existing.gameObject
+            : new GameObject("SafeAreaRoot", typeof(RectTransform));
 
-        if (existing != null)
-        {
-            safeAreaObj = existing.gameObject;
-        }
-        else
-        {
-            safeAreaObj = new GameObject("SafeAreaRoot", typeof(RectTransform));
-            safeAreaObj.transform.SetParent(canvasTransform, false);
-        }
+        if (existing == null) safeAreaObj.transform.SetParent(canvasTransform, false);
 
         RectTransform rt = safeAreaObj.GetComponent<RectTransform>();
         rt.anchorMin = Vector2.zero;
@@ -200,14 +185,11 @@ public static class MascotRagHudBuilder
         return rt;
     }
 
-    // TopBar: Back button, RAG status badge, local points pill
-    private static (RectTransform rect, Button backBtn, TMP_Text pointsText) RebuildTopBar(RectTransform safeAreaRect)
+    // RebuildTopBar
+    private static (RectTransform rect, Button backBtn, TMP_Text statusBadgeText, TMP_Text pointsText) RebuildTopBar(RectTransform safeAreaRect)
     {
         Transform oldTop = safeAreaRect.Find("TopBar");
-        if (oldTop != null)
-        {
-            UnityEngine.Object.DestroyImmediate(oldTop.gameObject);
-        }
+        if (oldTop != null) UnityEngine.Object.DestroyImmediate(oldTop.gameObject);
 
         GameObject topBar = new GameObject("TopBar", typeof(RectTransform));
         topBar.transform.SetParent(safeAreaRect, false);
@@ -218,7 +200,6 @@ public static class MascotRagHudBuilder
         rt.pivot = new Vector2(0.5f, 1f);
         rt.anchoredPosition = Vector2.zero;
         rt.sizeDelta = new Vector2(0f, TopBarHeight);
-        rt.localPosition = new Vector3(rt.localPosition.x, rt.localPosition.y, 0f);
 
         Image bg = topBar.AddComponent<Image>();
         bg.color = TopBarBg;
@@ -233,7 +214,6 @@ public static class MascotRagHudBuilder
         hlg.childForceExpandWidth = false;
         hlg.childForceExpandHeight = false;
 
-        // Bottom hairline divider
         GameObject divider = new GameObject("BottomDivider", typeof(RectTransform));
         divider.transform.SetParent(topBar.transform, false);
         divider.AddComponent<LayoutElement>().ignoreLayout = true;
@@ -246,22 +226,12 @@ public static class MascotRagHudBuilder
         di.color = BorderCool;
         di.raycastTarget = false;
 
-        // Back button (to 02_MainMenu)
-        Button backBtn = CreateStyledPillButton(
-            "BackButton",
-            topBar.transform,
-            "Kembali",
-            CardBg,
-            BorderCool,
-            TextPrimary,
-            24f,
-            66f);
+        Button backBtn = CreateStyledPillButton("BackButton", topBar.transform, "Kembali", CardBg, BorderCool, TextPrimary, 24f, 66f);
         LayoutElement backLe = backBtn.gameObject.AddComponent<LayoutElement>();
         backLe.preferredWidth = 176f;
         backLe.minWidth = 156f;
         backLe.preferredHeight = 66f;
 
-        // Center RAG status badge
         GameObject badgeSlot = new GameObject("RagStatusSlot", typeof(RectTransform));
         badgeSlot.transform.SetParent(topBar.transform, false);
         LayoutElement slotLe = badgeSlot.AddComponent<LayoutElement>();
@@ -273,7 +243,7 @@ public static class MascotRagHudBuilder
         RectTransform sbRect = statusBadge.GetComponent<RectTransform>();
         sbRect.anchorMin = new Vector2(0.5f, 0.5f);
         sbRect.anchorMax = new Vector2(0.5f, 0.5f);
-        sbRect.sizeDelta = new Vector2(216f, 52f);
+        sbRect.sizeDelta = new Vector2(220f, 52f);
         Image sbImg = statusBadge.AddComponent<Image>();
         ApplySlicedSprite(sbImg, _pillSprite, 64f / 52f, new Color(Syal.r, Syal.g, Syal.b, 0.92f));
         sbImg.raycastTarget = false;
@@ -281,7 +251,6 @@ public static class MascotRagHudBuilder
         TMP_Text sbLabel = CreateTmpText("Label", statusBadge.transform, "RAG Siap", 22f, FontStyles.Bold, Pipi, TextAlignmentOptions.Center, false);
         StretchFull(sbLabel.rectTransform, 14f, 0f);
 
-        // Right local points pill
         GameObject pointsPill = new GameObject("PointsPill", typeof(RectTransform));
         pointsPill.transform.SetParent(topBar.transform, false);
         LayoutElement pLe = pointsPill.AddComponent<LayoutElement>();
@@ -295,11 +264,11 @@ public static class MascotRagHudBuilder
         TMP_Text pointsText = CreateTmpText("Label", pointsPill.transform, "0 Poin", 23f, FontStyles.Bold, BadgeTextGreen, TextAlignmentOptions.Center, false);
         StretchFull(pointsText.rectTransform, 12f, 0f);
 
-        return (rt, backBtn, pointsText);
+        return (rt, backBtn, sbLabel, pointsText);
     }
 
-    // BannerText directly beneath TopBar
-    private static void PatchBannerText(Transform bannerTr, RectTransform safeAreaRect)
+    // PatchBannerAndSpawn
+    private static void PatchBannerText(Transform bannerTr)
     {
         if (bannerTr == null) return;
 
@@ -309,7 +278,6 @@ public static class MascotRagHudBuilder
         rt.pivot = new Vector2(0.5f, 1f);
         rt.anchoredPosition = new Vector2(0f, -(TopBarHeight + 14f));
         rt.sizeDelta = new Vector2(-64f, 54f);
-        rt.localPosition = new Vector3(rt.localPosition.x, rt.localPosition.y, 0f);
 
         TMP_Text tmp = bannerTr.GetComponent<TMP_Text>();
         if (tmp != null)
@@ -326,23 +294,17 @@ public static class MascotRagHudBuilder
         }
     }
 
-    // FallbackSpawnButton positioned cleanly above BottomChatPanel (bottom-right)
-    private static void PatchFallbackSpawnButton(Transform spawnTr, RectTransform safeAreaRect)
+    private static void PatchFallbackSpawnButton(Transform spawnTr)
     {
-        if (spawnTr == null)
-        {
-            Debug.LogWarning("[MascotRagHudBuilder] SpawnButton / FallbackSpawnButton not found.");
-            return;
-        }
+        if (spawnTr == null) return;
 
         spawnTr.name = "FallbackSpawnButton";
         RectTransform rt = spawnTr.GetComponent<RectTransform>();
         rt.anchorMin = new Vector2(1f, 0f);
         rt.anchorMax = new Vector2(1f, 0f);
         rt.pivot = new Vector2(1f, 0f);
-        rt.anchoredPosition = new Vector2(-24f, ChatPanelBottomMargin + ChatPanelHeight + 22f);
+        rt.anchoredPosition = new Vector2(-24f, ChatPanelBottomMargin + ChatPanelHeight + FallbackSpawnGap);
         rt.sizeDelta = new Vector2(246f, 72f);
-        rt.localPosition = new Vector3(rt.localPosition.x, rt.localPosition.y, 0f);
         rt.localScale = Vector3.one;
 
         LayoutElement existingLe = spawnTr.GetComponent<LayoutElement>();
@@ -374,18 +336,10 @@ public static class MascotRagHudBuilder
         }
     }
 
-    // BottomChatPanel with HorizontalLayoutGroup, flexible InputField & fixed SendButton
-    private static RectTransform PatchBottomChatPanel(
-        Transform panelTr,
-        Transform inputTr,
-        Transform sendTr,
-        RectTransform safeAreaRect)
+    // PatchBottomChatPanel
+    private static RectTransform PatchBottomChatPanel(Transform panelTr, Transform inputTr, Transform sendTr)
     {
-        if (panelTr == null)
-        {
-            Debug.LogError("[MascotRagHudBuilder] 'BottomChatPanel' not found.");
-            return null;
-        }
+        if (panelTr == null) return null;
 
         RectTransform pr = panelTr.GetComponent<RectTransform>();
         pr.anchorMin = new Vector2(0f, 0f);
@@ -393,7 +347,6 @@ public static class MascotRagHudBuilder
         pr.pivot = new Vector2(0.5f, 0f);
         pr.anchoredPosition = new Vector2(0f, ChatPanelBottomMargin);
         pr.sizeDelta = new Vector2(-48f, ChatPanelHeight);
-        pr.localPosition = new Vector3(pr.localPosition.x, pr.localPosition.y, 0f);
         pr.localScale = Vector3.one;
 
         Image panelBg = panelTr.GetComponent<Image>();
@@ -436,7 +389,6 @@ public static class MascotRagHudBuilder
     private static void PatchInputField(Transform inputTr)
     {
         RectTransform rt = inputTr.GetComponent<RectTransform>();
-        rt.localPosition = new Vector3(rt.localPosition.x, rt.localPosition.y, 0f);
         rt.localScale = Vector3.one;
 
         LayoutElement le = inputTr.GetComponent<LayoutElement>();
@@ -464,7 +416,6 @@ public static class MascotRagHudBuilder
             taRt.anchorMax = Vector2.one;
             taRt.offsetMin = new Vector2(22f, 12f);
             taRt.offsetMax = new Vector2(-22f, -12f);
-            taRt.localPosition = new Vector3(taRt.localPosition.x, taRt.localPosition.y, 0f);
         }
 
         TMP_InputField field = inputTr.GetComponent<TMP_InputField>();
@@ -493,7 +444,6 @@ public static class MascotRagHudBuilder
     private static void PatchSendButton(Transform sendTr)
     {
         RectTransform rt = sendTr.GetComponent<RectTransform>();
-        rt.localPosition = new Vector3(rt.localPosition.x, rt.localPosition.y, 0f);
         rt.localScale = Vector3.one;
 
         LayoutElement le = sendTr.GetComponent<LayoutElement>();
@@ -530,8 +480,8 @@ public static class MascotRagHudBuilder
         }
     }
 
-    // Verify existing AR script references and re-wire only if null
-    private static void VerifyAndRepairArReferences(Transform inputFieldTr, Transform bannerTextTr)
+    // VerifyAndWireReferences
+    private static void VerifyAndRepairArReferences(Transform inputFieldTr, Transform bannerTextTr, Transform sendBtnTr)
     {
         GeminiRagChatController rag = UnityEngine.Object.FindObjectOfType<GeminiRagChatController>(true);
         VuforiaMascotAnchor anchor = UnityEngine.Object.FindObjectOfType<VuforiaMascotAnchor>(true);
@@ -542,80 +492,68 @@ public static class MascotRagHudBuilder
             SerializedObject so = new SerializedObject(rag);
             bool changed = false;
 
-            if (so.FindProperty("mascotAnchor").objectReferenceValue == null && anchor != null)
+            SerializedProperty modelProp = so.FindProperty("modelName");
+            if (modelProp != null && (string.IsNullOrEmpty(modelProp.stringValue) || modelProp.stringValue == "gemini-2.5-flash"))
+            {
+                modelProp.stringValue = "gemini-3.5-flash-lite";
+                changed = true;
+            }
+
+            if (so.FindProperty("mascotAnchor") != null && so.FindProperty("mascotAnchor").objectReferenceValue == null && anchor != null)
             {
                 so.FindProperty("mascotAnchor").objectReferenceValue = anchor;
                 changed = true;
-                Debug.Log("[MascotRagHudBuilder] Re-wired GeminiRagChatController.mascotAnchor.");
             }
-            if (so.FindProperty("fallbackSpawner").objectReferenceValue == null && fallback != null)
+            if (so.FindProperty("fallbackSpawner") != null && so.FindProperty("fallbackSpawner").objectReferenceValue == null && fallback != null)
             {
                 so.FindProperty("fallbackSpawner").objectReferenceValue = fallback;
                 changed = true;
-                Debug.Log("[MascotRagHudBuilder] Re-wired GeminiRagChatController.fallbackSpawner.");
             }
-            if (so.FindProperty("inputField").objectReferenceValue == null && inputFieldTr != null)
+            if (so.FindProperty("inputField") != null && so.FindProperty("inputField").objectReferenceValue == null && inputFieldTr != null)
             {
-                TMP_InputField field = inputFieldTr.GetComponent<TMP_InputField>();
-                if (field != null)
-                {
-                    so.FindProperty("inputField").objectReferenceValue = field;
-                    changed = true;
-                    Debug.Log("[MascotRagHudBuilder] Re-wired GeminiRagChatController.inputField.");
-                }
+                so.FindProperty("inputField").objectReferenceValue = inputFieldTr.GetComponent<TMP_InputField>();
+                changed = true;
             }
-            if (so.FindProperty("bannerText").objectReferenceValue == null && bannerTextTr != null)
+            if (so.FindProperty("sendButton") != null && so.FindProperty("sendButton").objectReferenceValue == null && sendBtnTr != null)
             {
-                TMP_Text bt = bannerTextTr.GetComponent<TMP_Text>();
-                if (bt != null)
-                {
-                    so.FindProperty("bannerText").objectReferenceValue = bt;
-                    changed = true;
-                    Debug.Log("[MascotRagHudBuilder] Re-wired GeminiRagChatController.bannerText.");
-                }
+                so.FindProperty("sendButton").objectReferenceValue = sendBtnTr.GetComponent<Button>();
+                changed = true;
+            }
+            if (so.FindProperty("bannerText") != null && so.FindProperty("bannerText").objectReferenceValue == null && bannerTextTr != null)
+            {
+                so.FindProperty("bannerText").objectReferenceValue = bannerTextTr.GetComponent<TMP_Text>();
+                changed = true;
             }
 
             if (changed) so.ApplyModifiedPropertiesWithoutUndo();
-        }
-        else
-        {
-            Debug.LogWarning("[MascotRagHudBuilder] GeminiRagChatController not found in scene.");
         }
 
         if (fallback != null)
         {
             SerializedObject fso = new SerializedObject(fallback);
-            if (fso.FindProperty("arCamera").objectReferenceValue == null && Camera.main != null)
+            if (fso.FindProperty("arCamera") != null && fso.FindProperty("arCamera").objectReferenceValue == null && Camera.main != null)
             {
                 fso.FindProperty("arCamera").objectReferenceValue = Camera.main;
                 fso.ApplyModifiedPropertiesWithoutUndo();
-                Debug.Log("[MascotRagHudBuilder] Re-wired CameraFallbackSpawner.arCamera.");
             }
         }
     }
 
-    private static void WireArHudController(GameObject canvasObj, Button backBtn, TMP_Text pointsText)
+    private static void WireArHudController(GameObject canvasObj, Button backBtn, TMP_Text statusBadgeText, TMP_Text pointsText)
     {
         ArHudController hud = canvasObj.GetComponent<ArHudController>();
         if (hud == null) hud = canvasObj.AddComponent<ArHudController>();
 
         SerializedObject so = new SerializedObject(hud);
         so.FindProperty("backButton").objectReferenceValue = backBtn;
+        so.FindProperty("statusBadgeText").objectReferenceValue = statusBadgeText;
         so.FindProperty("pointsText").objectReferenceValue = pointsText;
         so.FindProperty("mainMenuSceneName").stringValue = "02_MainMenu";
         so.ApplyModifiedPropertiesWithoutUndo();
     }
 
     // Helpers
-    private static Button CreateStyledPillButton(
-        string name,
-        Transform parent,
-        string labelText,
-        Color fillColor,
-        Color borderColor,
-        Color textColor,
-        float fontSize,
-        float height)
+    private static Button CreateStyledPillButton(string name, Transform parent, string labelText, Color fillColor, Color borderColor, Color textColor, float fontSize, float height)
     {
         GameObject obj = new GameObject(name, typeof(RectTransform));
         obj.transform.SetParent(parent, false);
@@ -669,15 +607,7 @@ public static class MascotRagHudBuilder
         img.color = color;
     }
 
-    private static TMP_Text CreateTmpText(
-        string name,
-        Transform parent,
-        string content,
-        float fontSize,
-        FontStyles style,
-        Color color,
-        TextAlignmentOptions alignment,
-        bool wrap)
+    private static TMP_Text CreateTmpText(string name, Transform parent, string content, float fontSize, FontStyles style, Color color, TextAlignmentOptions alignment, bool wrap)
     {
         GameObject obj = new GameObject(name, typeof(RectTransform));
         obj.transform.SetParent(parent, false);
@@ -720,8 +650,7 @@ public static class MascotRagHudBuilder
         {
             return TMP_Settings.defaultFontAsset;
         }
-        return AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
-            "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
+        return AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
     }
 
     private static Type FindTypeByName(string typeName)
