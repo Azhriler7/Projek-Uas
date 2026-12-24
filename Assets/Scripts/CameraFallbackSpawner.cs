@@ -32,9 +32,10 @@ public class CameraFallbackSpawner : MonoBehaviour
         CurrentBubble = _current.GetComponentInChildren<MascotBubble>();
         CurrentAnimator = MascotModelAttacher.Attach(_current);
 
-        if (CurrentBubble != null)
-            CurrentBubble.ShowMessage("Halo! Aku Raku. Mau tanya apa?");
+        const string greeting = "Halo! Aku Raku. Mau tanya apa?";
         if (CurrentAnimator != null)
-            CurrentAnimator.TalkFor(1.8f);
+            CurrentAnimator.Greet(CurrentBubble, greeting, 1.8f);
+        else if (CurrentBubble != null)
+            CurrentBubble.ShowMessage(greeting);
     }
 }

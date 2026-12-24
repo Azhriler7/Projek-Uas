@@ -18,6 +18,16 @@ public class MascotBubble : MonoBehaviour
     private const float CornerRadius = 54f;
     private const float OutlineWidth = 10f;
 
+    public void Hide()
+    {
+        if (_routine != null)
+        {
+            StopCoroutine(_routine);
+            _routine = null;
+        }
+        if (bubbleRoot != null) bubbleRoot.SetActive(false);
+    }
+
     public void ShowMessage(string message)
     {
         bubbleRoot.SetActive(true);

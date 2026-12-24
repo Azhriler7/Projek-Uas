@@ -100,6 +100,7 @@ public static class MascotModelAttacher
         if (wrapper == null)
             wrapper = model.AddComponent<MascotAnimationController>();
         wrapper.Bind(animator);
+        wrapper.PlayEntry(mascotRoot.transform, Resources.Load<Texture2D>(TextureResourcePath));
 
         return wrapper;
     }

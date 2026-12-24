@@ -15,11 +15,12 @@ using UnityEngine;
 public static class MascotControllerBuilder
 {
     private const string FbxPath = "Assets/Resources/Mascot/raku.fbx";
+    private const string EntryPath = "Assets/Resources/Mascot/raku-entry.fbx";
     private const string TexturePath = "Assets/Resources/Mascot/raku.png";
     private const string ControllerPath = "Assets/Resources/Mascot/MascotAnimator.controller";
 
     private static readonly string[] ClipNames =
-        { "Idle", "Wave", "Talk", "Walk", "Run", "Jump" };
+        { "Idle", "Wave", "Talk", "Walk", "Run", "Jump", "Entry" };
 
     static MascotControllerBuilder()
     {
@@ -40,6 +41,13 @@ public static class MascotControllerBuilder
         ConfigureModelImporter();
 
         Dictionary<string, AnimationClip> clips = LoadClips();
+        foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetsAtPath(EntryPath))
+        {
+            if (asset is AnimationClip clip && clip.name.EndsWith("|Entry", StringComparison.Ordinal))
+                clips["Entry"] = clip;
+        }
+        if (!clips.ContainsKey("Entry"))
+            Debug.LogWarning("[Mascot] Klip Entry belum ditemukan di " + EntryPath);
         if (clips.Count == 0)
         {
             Debug.LogWarning("[Mascot] Klip animasi Raku belum ditemukan di " + FbxPath);
@@ -87,6 +95,7 @@ public static class MascotControllerBuilder
         AddReturnToIdle(states, "Talk");
         AddReturnToIdle(states, "Wave");
         AddReturnToIdle(states, "Jump");
+        AddReturnToIdle(states, "Entry");
 
         // Lokomosi dari parameter Speed: 0 Idle, 1 Walk, 2 Run.
         AddSpeedTransition(states, "Idle", "Walk", AnimatorConditionMode.Greater, 0.1f);
@@ -255,7 +264,7 @@ public static class MascotControllerBuilder
         AnimatorStateTransition transition = fromState.AddTransition(idleState);
         transition.hasExitTime = true;
         transition.exitTime = 1f;
-        transition.duration = 0.15f;
+        transition.duration = from == "Entry" ? 0f : 0.15f;
     }
 
     private static void AddSpeedTransition(
