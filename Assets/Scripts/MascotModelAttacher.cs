@@ -13,9 +13,39 @@ public static class MascotModelAttacher
     private const string ModelRootName = "MascotModel";
     private const float TargetHeightMeters = 0.33f;
 
+    // Satu-satunya Raku yang hidup di scene. Jalur Ground Plane dan
+    // tombol Spawn Maskot memakai instance yang sama, jadi tap atau
+    // klik berulang memindahkan Raku, bukan menggandakannya.
+    private static GameObject _sharedMascot;
+
+    public static GameObject GetOrCreateMascot(GameObject mascotPrefab)
+    {
+        if (_sharedMascot != null) return _sharedMascot;
+        if (mascotPrefab == null) return null;
+
+        _sharedMascot = Object.Instantiate(mascotPrefab);
+        _sharedMascot.name = "Raku";
+        return _sharedMascot;
+    }
+
+    // Rotasi yaw supaya wajah Raku menghadap kamera. Model sumber
+    // menghadap sumbu +Z lokal, jadi +Z root diarahkan ke kamera.
+    public static Quaternion FaceCameraRotation(Camera cam, Vector3 mascotPosition)
+    {
+        if (cam == null) return Quaternion.identity;
+
+        Vector3 toCamera = cam.transform.position - mascotPosition;
+        toCamera.y = 0f;
+        if (toCamera.sqrMagnitude < 0.0001f) return Quaternion.identity;
+
+        return Quaternion.LookRotation(toCamera.normalized, Vector3.up);
+    }
+
     public static MascotAnimationController Attach(GameObject mascotRoot)
     {
         if (mascotRoot == null) return null;
+
+        ResizeBubble(mascotRoot);
 
         Transform existing = mascotRoot.transform.Find(ModelRootName);
         if (existing != null)
@@ -71,6 +101,21 @@ public static class MascotModelAttacher
         wrapper.Bind(animator);
 
         return wrapper;
+    }
+
+    // Bubble prefab berukuran 400x200 dengan skala 0,002, alias
+    // 0,8 x 0,4 meter, jauh lebih besar dari Raku yang 0,33 meter.
+    // Skala 0,0009 membuatnya sekitar 0,36 x 0,18 meter di atas kepala.
+    private static void ResizeBubble(GameObject mascotRoot)
+    {
+        Transform bubbleCanvas = mascotRoot.transform.Find("BubbleRoot/BubbleCanvas");
+        if (bubbleCanvas == null) return;
+
+        bubbleCanvas.localScale = new Vector3(0.0009f, 0.0009f, 0.0009f);
+
+        RectTransform rect = bubbleCanvas as RectTransform;
+        if (rect != null)
+            rect.anchoredPosition = new Vector2(0f, 0.45f);
     }
 
     // Atlas tekstur Raku dipasang sebagai Base Map material URP Unlit.

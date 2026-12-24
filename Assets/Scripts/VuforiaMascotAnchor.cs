@@ -12,22 +12,32 @@ public class VuforiaMascotAnchor : MonoBehaviour
     {
         if (groundPlaneStage == null || mascotPrefab == null) return;
 
-        if (ActiveMascot == null)
+        // Satu Raku bersama untuk semua jalur spawn. Tap Ground Plane
+        // berulang memindahkan Raku yang sama ke titik baru.
+        GameObject instance = MascotModelAttacher.GetOrCreateMascot(mascotPrefab);
+        if (instance == null) return;
+
+        instance.transform.SetParent(groundPlaneStage, false);
+        instance.transform.localPosition = Vector3.zero;
+        instance.transform.localScale = Vector3.one;
+
+        Camera cam = Camera.main;
+        if (cam != null)
         {
-            GameObject instance = Instantiate(mascotPrefab, groundPlaneStage);
-            instance.transform.localPosition = Vector3.zero;
-            instance.transform.localRotation = Quaternion.identity;
-            ActiveMascot = instance.GetComponentInChildren<MascotBubble>();
-            ActiveAnimator = MascotModelAttacher.Attach(instance);
-            ActiveMascot.ShowMessage("Halo! Aku Raku. Mau buang sampah apa?");
-            if (ActiveAnimator != null) ActiveAnimator.TalkFor(2.2f);
+            instance.transform.rotation = MascotModelAttacher.FaceCameraRotation(
+                cam, groundPlaneStage.position);
         }
         else
         {
-            Transform root = ActiveMascot.transform.root;
-            root.SetParent(groundPlaneStage, false);
-            root.localPosition = Vector3.zero;
-            root.localRotation = Quaternion.identity;
+            instance.transform.localRotation = Quaternion.identity;
         }
+
+        ActiveMascot = instance.GetComponentInChildren<MascotBubble>();
+        ActiveAnimator = MascotModelAttacher.Attach(instance);
+
+        if (ActiveMascot != null)
+            ActiveMascot.ShowMessage("Halo! Aku Raku. Mau buang sampah apa?");
+        if (ActiveAnimator != null)
+            ActiveAnimator.TalkFor(2.2f);
     }
 }
