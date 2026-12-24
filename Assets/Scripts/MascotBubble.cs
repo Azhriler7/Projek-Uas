@@ -1,4 +1,3 @@
-using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Text;
@@ -18,7 +17,7 @@ public class MascotBubble : MonoBehaviour
     [SerializeField] private TMP_Text pageIndicatorText;
 
     [Header("Paging Settings")]
-    [SerializeField] private int maxCharsPerWave = 110;
+    [SerializeField] private int maxCharsPerWave = 115;
     [SerializeField] private float autoAdvanceSeconds = 4.2f;
     [SerializeField] private bool autoAdvanceWaves = true;
 
@@ -109,10 +108,7 @@ public class MascotBubble : MonoBehaviour
         if (!visible) StopWaveRoutine();
     }
 
-    public void Hide()
-    {
-        SetVisible(false);
-    }
+    public void Hide() => SetVisible(false);
 
     // WavePaging
     private void RenderCurrentWave()
@@ -128,8 +124,7 @@ public class MascotBubble : MonoBehaviour
         {
             bool multi = _waves.Count > 1;
             pageIndicatorText.gameObject.SetActive(multi);
-            if (multi)
-                pageIndicatorText.text = $"{_currentWaveIndex + 1}/{_waves.Count}";
+            if (multi) pageIndicatorText.text = $"{_currentWaveIndex + 1}/{_waves.Count}";
         }
 
         if (nextWaveButton != null)
@@ -198,8 +193,7 @@ public class MascotBubble : MonoBehaviour
     {
         if (string.IsNullOrEmpty(raw)) return string.Empty;
 
-        string s = raw;
-        s = Regex.Replace(s, @"[*_`~#]+", "");
+        string s = Regex.Replace(raw, @"[*_`~#]+", "");
         s = s.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ");
 
         StringBuilder sb = new StringBuilder(s.Length);
@@ -207,17 +201,12 @@ public class MascotBubble : MonoBehaviour
         {
             char c = s[i];
             if (char.IsSurrogate(c)) continue;
-            if (c >= 0x20 && c <= 0x7E)
-                sb.Append(c);
-            else if (c == '\u2013' || c == '\u2014')
-                sb.Append('-');
-            else if (c == '\u2018' || c == '\u2019')
-                sb.Append('\'');
-            else if (c == '\u201C' || c == '\u201D')
-                sb.Append('"');
+            if (c >= 0x20 && c <= 0x7E) sb.Append(c);
+            else if (c == '\u2013' || c == '\u2014') sb.Append('-');
+            else if (c == '\u2018' || c == '\u2019') sb.Append('\'');
+            else if (c == '\u201C' || c == '\u201D') sb.Append('"');
         }
 
-        string normalized = Regex.Replace(sb.ToString(), @"\s{2,}", " ").Trim();
-        return normalized;
+        return Regex.Replace(sb.ToString(), @"\s{2,}", " ").Trim();
     }
 }
