@@ -8,6 +8,7 @@ public class CameraFallbackSpawner : MonoBehaviour
 
     private GameObject _current;
     public MascotBubble CurrentBubble { get; private set; }
+    public MascotAnimationController CurrentAnimator { get; private set; }
 
     public void SpawnInFrontOfCamera()
     {
@@ -21,6 +22,7 @@ public class CameraFallbackSpawner : MonoBehaviour
         {
             _current = Instantiate(mascotPrefab, targetPos, Quaternion.identity);
             CurrentBubble = _current.GetComponentInChildren<MascotBubble>();
+            CurrentAnimator = MascotModelAttacher.Attach(_current);
         }
         else
         {
@@ -28,6 +30,8 @@ public class CameraFallbackSpawner : MonoBehaviour
         }
 
         if (CurrentBubble != null)
-            CurrentBubble.ShowMessage("Halo! Mau tanya apa?");
+            CurrentBubble.ShowMessage("Halo! Aku Raku. Mau tanya apa?");
+        if (CurrentAnimator != null)
+            CurrentAnimator.TalkFor(1.8f);
     }
 }

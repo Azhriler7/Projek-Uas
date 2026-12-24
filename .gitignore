@@ -112,3 +112,7 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Animator Controller Raku dibuat ulang oleh MascotControllerBuilder di editor masing-masing
+/Assets/Resources/Mascot/MascotAnimator.controller
+/Assets/Resources/Mascot/MascotAnimator.controller.meta

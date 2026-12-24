@@ -34,6 +34,21 @@ public class GeminiRagChatController : MonoBehaviour
         return null;
     }
 
+    private MascotAnimationController GetActiveAnimator()
+    {
+        if (fallbackSpawner != null && fallbackSpawner.CurrentAnimator != null)
+            return fallbackSpawner.CurrentAnimator;
+        if (mascotAnchor != null && mascotAnchor.ActiveAnimator != null)
+            return mascotAnchor.ActiveAnimator;
+        return null;
+    }
+
+    private static float TalkDuration(string text)
+    {
+        int length = string.IsNullOrEmpty(text) ? 0 : text.Length;
+        return Mathf.Clamp(0.6f + length * 0.025f, 1.5f, 6f);
+    }
+
     public void OnSendClicked()
     {
         string query = inputField != null ? inputField.text.Trim() : "";
@@ -49,6 +64,8 @@ public class GeminiRagChatController : MonoBehaviour
         }
 
         bubble.ShowMessage("...");
+        MascotAnimationController animator = GetActiveAnimator();
+        if (animator != null) animator.SetState(MascotAnimationController.State.Listen);
         SetBanner("Memproses...");
         StartCoroutine(RequestGemini(query, bubble));
     }
@@ -86,7 +103,10 @@ public class GeminiRagChatController : MonoBehaviour
         if (req.result != UnityWebRequest.Result.Success)
         {
             SetBanner($"Error {req.responseCode}: pakai jawaban lokal.");
-            if (bubble != null) bubble.ShowMessage(ctx.Replace("- ", ""));
+            string localReply = ctx.Replace("- ", "");
+            if (bubble != null) bubble.ShowMessage(localReply);
+            MascotAnimationController errorAnimator = GetActiveAnimator();
+            if (errorAnimator != null) errorAnimator.TalkFor(TalkDuration(localReply));
             yield break;
         }
 
@@ -95,8 +115,11 @@ public class GeminiRagChatController : MonoBehaviour
 
         bool pointsAwarded = false;
         SetBanner("");
+        string shownReply = string.IsNullOrEmpty(reply) ? "Coba tanya lagi ya!" : reply;
         if (bubble != null)
-            bubble.ShowMessage(string.IsNullOrEmpty(reply) ? "Coba tanya lagi ya!" : reply);
+            bubble.ShowMessage(shownReply);
+        MascotAnimationController replyAnimator = GetActiveAnimator();
+        if (replyAnimator != null) replyAnimator.TalkFor(TalkDuration(shownReply));
 
         // Award RAG chat points once per successful reply (avoid double-award)
         if (!pointsAwarded && !string.IsNullOrEmpty(reply))

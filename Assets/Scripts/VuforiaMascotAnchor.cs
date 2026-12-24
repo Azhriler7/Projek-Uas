@@ -6,6 +6,7 @@ public class VuforiaMascotAnchor : MonoBehaviour
     [SerializeField] private GameObject mascotPrefab;
 
     public MascotBubble ActiveMascot { get; private set; }
+    public MascotAnimationController ActiveAnimator { get; private set; }
 
     public void PlaceMascotAtStage()
     {
@@ -17,7 +18,9 @@ public class VuforiaMascotAnchor : MonoBehaviour
             instance.transform.localPosition = Vector3.zero;
             instance.transform.localRotation = Quaternion.identity;
             ActiveMascot = instance.GetComponentInChildren<MascotBubble>();
-            ActiveMascot.ShowMessage("Halo! Mau buang sampah apa?");
+            ActiveAnimator = MascotModelAttacher.Attach(instance);
+            ActiveMascot.ShowMessage("Halo! Aku Raku. Mau buang sampah apa?");
+            if (ActiveAnimator != null) ActiveAnimator.TalkFor(2.2f);
         }
         else
         {
