@@ -40,11 +40,14 @@ public class MainMenuController : MonoBehaviour
     [SerializeField] private CanvasGroup panduanGroup;
     [SerializeField] private RectTransform panduanRect;
 
-    [Header("Mascot Idle")]
+    [Header("Mascot Idle & Raku 3D")]
     [SerializeField] private RectTransform mascotSlotRect;
     [SerializeField] private TMP_Text speechBubbleText;
     [SerializeField] private float bobAmplitude = 10f;
     [SerializeField] private float bobFrequency = 2.2f;
+    [SerializeField] private float rakuScaleMultiplier = 8f;
+    [SerializeField] private Vector3 rakuLocalOffset = new Vector3(0f, -155f, -120f);
+    [SerializeField] private float rakuYaw = 180f;
 
     [Header("Navigation")]
     [SerializeField] private NavTab[] navTabs;
@@ -72,19 +75,19 @@ public class MainMenuController : MonoBehaviour
     [SerializeField] private Image loadingFillImage;
     [SerializeField] private TMP_Text loadingStatusText;
 
-    private static readonly Color ActiveTextColor = new Color(0.184f, 0.353f, 0.212f, 1f);
-    private static readonly Color InactiveTextColor = new Color(0.357f, 0.400f, 0.384f, 1f);
-    private static readonly Color AccentGreen = new Color(0.408f, 0.596f, 0.224f, 1f);
-    private static readonly Color FilterActiveBg = new Color(0.18f, 0.49f, 0.20f, 1f);
-    private static readonly Color FilterActiveBorder = new Color(0.271f, 0.443f, 0.231f, 1f);
+    private static readonly Color ActiveTextColor = new Color(0.082f, 0.502f, 0.239f, 1f);
+    private static readonly Color InactiveTextColor = new Color(0.278f, 0.333f, 0.412f, 1f);
+    private static readonly Color AccentGreen = new Color(0.086f, 0.639f, 0.290f, 1f);
+    private static readonly Color FilterActiveBg = new Color(0.086f, 0.639f, 0.290f, 1f);
+    private static readonly Color FilterActiveBorder = new Color(0.082f, 0.502f, 0.239f, 1f);
     private static readonly Color FilterInactiveBg = Color.white;
-    private static readonly Color FilterInactiveBorder = new Color(0.835f, 0.863f, 0.886f, 1f);
-    private static readonly Color FilterActiveText = new Color(0.95f, 0.96f, 0.97f, 1f);
-
+    private static readonly Color FilterInactiveBorder = new Color(0.886f, 0.910f, 0.941f, 1f);
+    private static readonly Color FilterActiveText = Color.white;
     private int _activeTabIndex;
     private Vector2 _mascotBasePos;
     private float _bobTimer;
     private bool _isLoadingScene;
+    private MascotAnimationController _menuMascotAnim;
 
     // Lifecycle
     private void Awake()
@@ -115,6 +118,13 @@ public class MainMenuController : MonoBehaviour
         }
     }
 
+    private void Start()
+    {
+        AttachRakuToMenuSlot();
+        if (speechBubbleText != null && speechBubbleText.transform.parent != null)
+            MascotBubble.ApplySproutStyle(speechBubbleText.transform.parent.gameObject, speechBubbleText, 820f, 132f);
+    }
+
     private void OnEnable()
     {
         RefreshStats();
@@ -131,6 +141,32 @@ public class MainMenuController : MonoBehaviour
     {
         UpdateMascotBobbing();
         UpdateActivePillPosition();
+    }
+
+    // Raku3DMenu
+    private void AttachRakuToMenuSlot()
+    {
+        if (mascotSlotRect == null) return;
+
+        Transform placeholder = mascotSlotRect.Find("MascotPlaceholder") ?? mascotSlotRect;
+        bool wasNew = placeholder.Find("MascotModel") == null;
+
+        _menuMascotAnim = MascotModelAttacher.Attach(placeholder.gameObject);
+
+        Transform model = placeholder.Find("MascotModel");
+        if (model != null)
+        {
+            if (wasNew)
+            {
+                model.localScale *= Mathf.Max(0.1f, rakuScaleMultiplier);
+                placeholder.localPosition = rakuLocalOffset;
+            }
+            // Putar langsung di MascotModel agar tidak ditimpa MascotIdleMotion
+            model.localRotation = Quaternion.Euler(0f, rakuYaw, 0f);
+        }
+
+        if (_menuMascotAnim != null)
+            _menuMascotAnim.SetState(MascotAnimationController.State.Wave);
     }
 
     // MascotBobbing
