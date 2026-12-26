@@ -10,7 +10,7 @@ public class MascotGestureManipulator : MonoBehaviour
     [SerializeField] private Behaviour idleTurnBehaviour;
 
     [Header("Drag, Rotate & Scale")]
-    [SerializeField] private float dragSensitivity = 0.0018f;
+    [SerializeField] private float dragSensitivity = 0.0005f;
     [SerializeField] private float rotateSpeedDegPerPx = 0.30f;
     [SerializeField] private float minScale = 0.25f;
     [SerializeField] private float maxScale = 2.5f;
@@ -208,6 +208,16 @@ public class MascotGestureManipulator : MonoBehaviour
     {
         _scaleFactor = Mathf.Clamp(_scaleFactor + delta, minScale, maxScale);
         targetMascot.localScale = _baseScale * _scaleFactor;
+    }
+
+    public void ResetTransform()
+    {
+        _scaleFactor = 1f;
+        if (targetMascot != null)
+        {
+            targetMascot.localScale = _baseScale;
+            targetMascot.localRotation = Quaternion.identity;
+        }
     }
 
     private void PauseIdleTurn()

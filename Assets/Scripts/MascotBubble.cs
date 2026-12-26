@@ -25,9 +25,9 @@ public class MascotBubble : MonoBehaviour
     private static readonly Dictionary<string, Sprite> SpriteCache =
         new Dictionary<string, Sprite>();
 
-    private const float TailHeight = 56f;
-    private const float CornerRadius = 54f;
-    private const float OutlineWidth = 10f;
+    private const float TailHeight = 46f;
+    private const float CornerRadius = 42f;
+    private const float OutlineWidth = 8f;
     private int _currentWaveIndex;
     private Coroutine _waveRoutine;
     private bool _listenersBound;
@@ -136,7 +136,6 @@ public class MascotBubble : MonoBehaviour
         if (nextWaveButton != null)
             nextWaveButton.gameObject.SetActive(_waves.Count > 1);
 
-        // Ukuran dan bentuk bubble SDF mengikuti teks wave ini.
         ResizeBubbleForText(bubbleText != null ? bubbleText.text : string.Empty);
 
         if (layoutRoot != null)
@@ -219,35 +218,33 @@ public class MascotBubble : MonoBehaviour
         return Regex.Replace(sb.ToString(), @"\s{2,}", " ").Trim();
     }
 
-    // Bubble digambar prosedural sebagai SATU bentuk menyatu (kotak
-    // membulat + ekor segitiga) memakai signed distance field, jadi
-    // tidak ada sambungan, notch, atau outline putus di pertemuan
-    // ekor dan badan, berapa pun ukuran teksnya. Tunas tetap sprite
-    // terpisah dari MascotModelAttacher.
+    // SproutBubble (HUD-Safe: hanya ubah RectTransform milik bubbleRoot sendiri)
     private void ResizeBubbleForText(string message)
     {
         if (bubbleRoot == null || bubbleText == null) return;
 
-        RectTransform canvasRect = bubbleRoot.transform.parent as RectTransform;
-        if (canvasRect == null) return;
+        RectTransform selfRect = layoutRoot != null ? layoutRoot : bubbleRoot.GetComponent<RectTransform>();
+        if (selfRect == null) return;
+
+        // Sembunyikan border putih lama dari MascotRagSceneBuilder agar tidak bertabrakan
+        Transform oldBorder = bubbleRoot.transform.Find("Border");
+        if (oldBorder != null) oldBorder.gameObject.SetActive(false);
+
+        Transform oldTail = bubbleRoot.transform.Find("BubbleTail");
+        if (oldTail != null) oldTail.gameObject.SetActive(false);
 
         bubbleText.enableAutoSizing = true;
-        bubbleText.fontSizeMin = 20f;
-        bubbleText.fontSizeMax = 32f;
+        bubbleText.fontSizeMin = 22f;
+        bubbleText.fontSizeMax = 30f;
 
-        const float maxTextWidth = 330f;
+        const float maxTextWidth = 560f;
         Vector2 preferred = bubbleText.GetPreferredValues(message, maxTextWidth, 0f);
 
-        float bodyWidth = Mathf.Clamp(preferred.x + 75f, 270f, 460f);
-        float bodyHeight = Mathf.Clamp(preferred.y + 65f, 160f, 430f);
+        float bodyWidth = Mathf.Clamp(preferred.x + 84f, 340f, 680f);
+        float bodyHeight = Mathf.Clamp(preferred.y + 64f, 128f, 260f);
         float totalHeight = bodyHeight + TailHeight;
-        canvasRect.sizeDelta = new Vector2(bodyWidth, totalHeight);
 
-        // Ujung ekor tetap menunjuk ke kepala Raku berapa pun tinggi
-        // bubble-nya. Skala canvas 0,0009 dari MascotModelAttacher.
-        float heightMeters = totalHeight * 0.0009f;
-        canvasRect.anchoredPosition =
-            new Vector2(0f, 0.38f + heightMeters * 0.5f);
+        selfRect.sizeDelta = new Vector2(bodyWidth, totalHeight);
 
         Image bubbleImage = bubbleRoot.GetComponent<Image>();
         if (bubbleImage != null)
@@ -256,33 +253,61 @@ public class MascotBubble : MonoBehaviour
             bubbleImage.color = Color.white;
             bubbleImage.type = Image.Type.Simple;
             bubbleImage.preserveAspect = false;
-            RectTransform imageRect = bubbleImage.rectTransform;
-            imageRect.anchorMin = Vector2.zero;
-            imageRect.anchorMax = Vector2.one;
-            imageRect.offsetMin = Vector2.zero;
-            imageRect.offsetMax = Vector2.zero;
+            bubbleImage.raycastTarget = false;
         }
 
-        Transform oldTail = bubbleRoot.transform.Find("BubbleTail");
-        if (oldTail != null) oldTail.gameObject.SetActive(false);
+        EnsureSproutDecoration(bubbleRoot.transform);
 
         RectTransform textRect = bubbleText.rectTransform;
         textRect.anchorMin = Vector2.zero;
         textRect.anchorMax = Vector2.one;
-        textRect.offsetMin = new Vector2(32f, TailHeight + 14f);
-        textRect.offsetMax = new Vector2(-32f, -16f);
+        textRect.offsetMin = new Vector2(36f, TailHeight + 14f);
+        textRect.offsetMax = new Vector2(-36f, -18f);
         textRect.SetAsLastSibling();
+    }
+
+    private static void EnsureSproutDecoration(Transform parent)
+    {
+        Transform existing = parent.Find("BubbleSprout");
+        Image img = existing != null ? existing.GetComponent<Image>() : null;
+        if (img == null)
+        {
+            GameObject obj = new GameObject("BubbleSprout", typeof(RectTransform), typeof(Image));
+            obj.transform.SetParent(parent, false);
+            img = obj.GetComponent<Image>();
+        }
+
+        if (img.sprite == null)
+        {
+            Sprite sp = Resources.Load<Sprite>("Mascot/bubble-sprout");
+            if (sp == null)
+            {
+                Texture2D tex = Resources.Load<Texture2D>("Mascot/bubble-sprout");
+                if (tex != null)
+                    sp = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+            }
+            if (sp != null) img.sprite = sp;
+        }
+
+        img.color = Color.white;
+        img.preserveAspect = true;
+        img.raycastTarget = false;
+
+        RectTransform rt = img.rectTransform;
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(0f, 1f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(88f, 48f);
+        rt.anchoredPosition = new Vector2(56f, 14f);
     }
 
     private static Sprite GetBubbleSprite(float bodyWidth, float bodyHeight)
     {
-        string key = Mathf.RoundToInt(bodyWidth) + "x" + Mathf.RoundToInt(bodyHeight);
-        Sprite cached;
-        if (SpriteCache.TryGetValue(key, out cached)) return cached;
+        int width = Mathf.RoundToInt(bodyWidth);
+        int height = Mathf.RoundToInt(bodyHeight + TailHeight);
+        string key = width + "x" + height;
+        if (SpriteCache.TryGetValue(key, out Sprite cached)) return cached;
 
-        const int scale = 2;
-        int width = Mathf.RoundToInt(bodyWidth) * scale;
-        int height = Mathf.RoundToInt(bodyHeight + TailHeight) * scale;
         Texture2D texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
         texture.filterMode = FilterMode.Bilinear;
         texture.wrapMode = TextureWrapMode.Clamp;
@@ -295,26 +320,15 @@ public class MascotBubble : MonoBehaviour
         {
             for (int x = 0; x < width; x++)
             {
-                // Koordinat canvas, origin kiri bawah.
-                Vector2 p = new Vector2(x / (float)scale, y / (float)scale);
+                Vector2 p = new Vector2(x, y);
                 float outer = BubbleDistance(p, bodyWidth, bodyHeight, 0f);
                 float inner = BubbleDistance(p, bodyWidth, bodyHeight, OutlineWidth);
 
                 Color color;
-                if (inner <= 0f)
-                {
-                    color = cream;
-                }
-                else if (outer <= 0f)
-                {
-                    color = green;
-                }
-                else
-                {
-                    color = new Color(0f, 0f, 0f, 0f);
-                }
+                if (inner <= 0f) color = cream;
+                else if (outer <= 0f) color = green;
+                else color = new Color(0f, 0f, 0f, 0f);
 
-                // Anti-alias tepi luar selebar sekitar satu piksel canvas.
                 float alpha = Mathf.Clamp01(0.5f - outer);
                 color.a *= alpha;
                 pixels[y * width + x] = color;
@@ -329,26 +343,19 @@ public class MascotBubble : MonoBehaviour
         return sprite;
     }
 
-    // Jarak bertanda ke gabungan kotak membulat dan segitiga ekor.
-    // inset mengecilkan bentuk untuk lapisan krem di dalam outline.
-    private static float BubbleDistance(
-        Vector2 p, float bodyWidth, float bodyHeight, float inset)
+    private static float BubbleDistance(Vector2 p, float bodyWidth, float bodyHeight, float inset)
     {
         Vector2 center = new Vector2(bodyWidth * 0.5f, TailHeight + bodyHeight * 0.5f);
-        Vector2 half = new Vector2(
-            bodyWidth * 0.5f - inset, bodyHeight * 0.5f - inset);
+        Vector2 half = new Vector2(bodyWidth * 0.5f - inset, bodyHeight * 0.5f - inset);
         float radius = Mathf.Max(CornerRadius - inset, 1f);
-        Vector2 q = new Vector2(
-            Mathf.Abs(p.x - center.x), Mathf.Abs(p.y - center.y)) - (half - new Vector2(radius, radius));
+        Vector2 q = new Vector2(Mathf.Abs(p.x - center.x), Mathf.Abs(p.y - center.y)) - (half - new Vector2(radius, radius));
         float box = new Vector2(Mathf.Max(q.x, 0f), Mathf.Max(q.y, 0f)).magnitude
             + Mathf.Min(Mathf.Max(q.x, q.y), 0f) - radius;
 
-        float tailHalfBase = 46f - inset * 0.9f;
-        // Basis segitiga masuk jauh ke badan supaya lapisan krem ekor
-        // menyatu dengan krem badan tanpa garis outline pemisah.
-        Vector2 a = new Vector2(bodyWidth * 0.5f - tailHalfBase, TailHeight + 34f);
-        Vector2 b = new Vector2(bodyWidth * 0.5f + tailHalfBase, TailHeight + 34f);
-        Vector2 c = new Vector2(bodyWidth * 0.5f, 4f + inset * 1.4f);
+        float tailHalfBase = 36f - inset * 0.9f;
+        Vector2 a = new Vector2(bodyWidth * 0.5f - tailHalfBase, TailHeight + 28f);
+        Vector2 b = new Vector2(bodyWidth * 0.5f + tailHalfBase, TailHeight + 28f);
+        Vector2 c = new Vector2(bodyWidth * 0.5f, 3f + inset * 1.4f);
         float triangle = TriangleDistance(p, a, b, c);
 
         return Mathf.Min(box, triangle);
@@ -369,10 +376,7 @@ public class MascotBubble : MonoBehaviour
         return inside ? -distance : distance;
     }
 
-    private static float Cross(Vector2 u, Vector2 v)
-    {
-        return u.x * v.y - u.y * v.x;
-    }
+    private static float Cross(Vector2 u, Vector2 v) => u.x * v.y - u.y * v.x;
 
     private static float SegmentDistance(Vector2 p, Vector2 a, Vector2 b)
     {
@@ -381,4 +385,35 @@ public class MascotBubble : MonoBehaviour
         return Vector2.Distance(p, a + ab * t);
     }
 
+    public static void ApplySproutStyle(GameObject targetRoot, TMP_Text targetText, float bodyWidth, float bodyHeight)
+    {
+        if (targetRoot == null) return;
+
+        Transform oldBorder = targetRoot.transform.Find("Border");
+        if (oldBorder != null) oldBorder.gameObject.SetActive(false);
+
+        RectTransform rt = targetRoot.GetComponent<RectTransform>();
+        if (rt != null) rt.sizeDelta = new Vector2(bodyWidth, bodyHeight + TailHeight);
+
+        Image img = targetRoot.GetComponent<Image>();
+        if (img != null)
+        {
+            img.sprite = GetBubbleSprite(bodyWidth, bodyHeight);
+            img.color = Color.white;
+            img.type = Image.Type.Simple;
+            img.preserveAspect = false;
+        }
+
+        EnsureSproutDecoration(targetRoot.transform);
+
+        if (targetText != null)
+        {
+            RectTransform tr = targetText.rectTransform;
+            tr.anchorMin = Vector2.zero;
+            tr.anchorMax = Vector2.one;
+            tr.offsetMin = new Vector2(40f, TailHeight + 14f);
+            tr.offsetMax = new Vector2(-40f, -18f);
+            tr.SetAsLastSibling();
+        }
+    }
 }

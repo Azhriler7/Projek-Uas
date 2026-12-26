@@ -70,10 +70,13 @@ public static class MascotModelAttacher
         ApplyAtlasMaterial(model);
         Normalize(model.transform, mascotRoot.transform);
 
-        // Model berhasil dipasang, kubus placeholder boleh disembunyikan.
-        Transform placeholderCube = mascotRoot.transform.Find("Cube");
-        if (placeholderCube != null)
-            placeholderCube.gameObject.SetActive(false);
+        // Model berhasil dipasang, sembunyikan semua mesh placeholder lama.
+        for (int i = 0; i < mascotRoot.transform.childCount; i++)
+        {
+            Transform child = mascotRoot.transform.GetChild(i);
+            if (child.name == ModelRootName || child.name == "BubbleCanvas") continue;
+            child.gameObject.SetActive(false);
+        }
 
         Animator animator = model.GetComponentInChildren<Animator>(true);
         if (animator == null)

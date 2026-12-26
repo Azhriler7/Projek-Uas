@@ -55,9 +55,15 @@ public class WasteScanController : MonoBehaviour
     [SerializeField, Range(30, 90)] private int jpegQuality = 70;
     [SerializeField] private int maxCaptureDimension = 768;
 
-    [Header("Spawn Config")]
+    [Header("Spawn & Raku Scale Config")]
     [SerializeField] private float frontSpawnDistance = 1.25f;
-    [SerializeField] private float frontSpawnVerticalOffset = -0.18f;
+    [SerializeField] private float frontSpawnVerticalOffset = -0.22f;
+    [SerializeField] private float arRakuScaleMultiplier = 2.2f;
+    [SerializeField] private float scanUiRakuScaleMultiplier = 12f;
+
+    [Header("Bubble Follow Head (Mode Chat)")]
+    [SerializeField] private float headHeightFactor = 0.78f;
+    [SerializeField] private Vector2 chatBubbleFollowOffset = new Vector2(0f, 18f);
 
     [Header("Top-Right Mode Ball Switch")]
     [SerializeField] private Button modeSwitchButton;
@@ -107,12 +113,14 @@ public class WasteScanController : MonoBehaviour
     private int _activeRequestId;
     private bool _listenersBound;
 
-    // State khusus mode Chat AR (terpisah total dari mode Scan)
     private bool _isArMascotSpawned;
     private bool _groundConfirmed;
     private bool _autoSpawnedOnce;
     private bool _userManuallyUnspawned;
     private float _groundStableTimer;
+
+    private MascotAnimationController _activeMascotAnim;
+    public MascotAnimationController ActiveMascotAnim => _activeMascotAnim;
 
     // Lifecycle
     private void Awake()
@@ -129,6 +137,7 @@ public class WasteScanController : MonoBehaviour
 
         SyncCanvasToArCamera();
         ResetAllToCleanStart();
+        StyleScanButton();
     }
 
     private void OnEnable()
@@ -156,6 +165,11 @@ public class WasteScanController : MonoBehaviour
         AnimateSwitchBall();
     }
 
+    private void LateUpdate()
+    {
+        UpdateChatBubbleFollowMascot();
+    }
+
     // ListenerBinding
     private void BindListeners()
     {
@@ -173,6 +187,79 @@ public class WasteScanController : MonoBehaviour
         if (scanButton != null) scanButton.onClick.RemoveListener(OnScanButtonClicked);
         if (spawnToggleButton != null) spawnToggleButton.onClick.RemoveListener(OnSpawnToggleClicked);
         _listenersBound = false;
+    }
+
+    // StyleScanButton
+    private void StyleScanButton()
+    {
+        if (scanButton == null) return;
+
+        RectTransform rt = scanButton.GetComponent<RectTransform>();
+        if (rt != null)
+        {
+            rt.sizeDelta = new Vector2(360f, 108f);
+            rt.anchoredPosition = new Vector2(0f, 118f);
+        }
+
+        // Hapus ScanHalo lama jika sempat terpasang agar tidak menutupi warna hijau tombol
+        Transform oldHalo = scanButton.transform.Find("ScanHalo");
+        if (oldHalo != null) Destroy(oldHalo.gameObject);
+
+        Image bg = scanButton.GetComponent<Image>();
+        if (bg != null)
+        {
+            bg.color = new Color(0.086f, 0.639f, 0.290f, 1f); // Emerald #16A34A
+            bg.type = Image.Type.Sliced;
+            bg.pixelsPerUnitMultiplier = 64f / 108f;
+        }
+
+        Transform borderTr = scanButton.transform.Find("Border");
+        if (borderTr != null)
+        {
+            Image borderImg = borderTr.GetComponent<Image>();
+            if (borderImg != null) borderImg.color = Color.white;
+        }
+
+        TMP_Text lbl = scanButton.GetComponentInChildren<TMP_Text>(true);
+        if (lbl != null)
+        {
+            lbl.text = "Mulai Scan";
+            lbl.fontSize = 32f;
+            lbl.fontStyle = FontStyles.Bold;
+            lbl.color = Color.white;
+        }
+    }
+
+    // BubbleFollowHead
+    private void UpdateChatBubbleFollowMascot()
+    {
+        if (_currentState != ScanModeState.ChatIdle || !_isArMascotSpawned) return;
+        if (arMascotRoot == null || !arMascotRoot.activeInHierarchy) return;
+        if (bubblePanelRect == null || !bubblePanelRect.gameObject.activeInHierarchy) return;
+
+        Camera cam = arCamera != null ? arCamera : FindVuforiaCamera();
+        if (cam == null) return;
+
+        Transform placeholder = arMascotRoot.transform.Find("MascotPlaceholder") ?? arMascotRoot.transform;
+        Vector3 headWorldPos = placeholder.position + Vector3.up * (headHeightFactor * placeholder.lossyScale.y);
+        Vector3 screenPos = cam.WorldToScreenPoint(headWorldPos);
+        if (screenPos.z <= 0.05f) return;
+
+        RectTransform parentRect = bubblePanelRect.parent as RectTransform;
+        if (parentRect == null) return;
+
+        Camera uiCam = (hudCanvas != null && hudCanvas.renderMode == RenderMode.ScreenSpaceOverlay) ? null : cam;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, screenPos, uiCam, out Vector2 localPoint))
+            return;
+
+        float halfW = parentRect.rect.width * 0.5f - (bubblePanelRect.rect.width * 0.5f + 24f);
+        float halfBubbleH = bubblePanelRect.rect.height * 0.5f;
+        float minY = -parentRect.rect.height * 0.5f + 340f;
+        float maxY = parentRect.rect.height * 0.5f - 260f;
+
+        float clampedX = Mathf.Clamp(localPoint.x + chatBubbleFollowOffset.x, -Mathf.Max(0f, halfW), Mathf.Max(0f, halfW));
+        float clampedY = Mathf.Clamp(localPoint.y + halfBubbleH + chatBubbleFollowOffset.y, minY, maxY);
+        bubblePanelRect.anchoredPosition = new Vector2(clampedX, clampedY);
     }
 
     // CameraCanvasSync
@@ -281,6 +368,13 @@ public class WasteScanController : MonoBehaviour
         }
     }
 
+    public void EnsureSpawnedForChat()
+    {
+        if (_isArMascotSpawned) return;
+        _userManuallyUnspawned = false;
+        SpawnInFrontOfCamera();
+    }
+
     public void SpawnInFrontOfCamera()
     {
         Camera cam = arCamera != null ? arCamera : FindVuforiaCamera();
@@ -294,6 +388,7 @@ public class WasteScanController : MonoBehaviour
             Quaternion targetRot = Quaternion.LookRotation(-flatForward, Vector3.up);
             arMascotRoot.transform.SetPositionAndRotation(targetPos, targetRot);
             ForceEnableRenderers(arMascotRoot);
+            arMascotRoot.SendMessage("ResetTransform", SendMessageOptions.DontRequireReceiver);
         }
 
         _isArMascotSpawned = true;
@@ -305,6 +400,31 @@ public class WasteScanController : MonoBehaviour
         if (root == null) return;
         Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
         for (int i = 0; i < renderers.Length; i++) renderers[i].enabled = true;
+    }
+
+    private void EnsureRakuAttached(GameObject container, bool isUiSlot)
+    {
+        if (container == null) return;
+        Transform placeholder = container.transform.Find("MascotPlaceholder") ?? container.transform;
+        bool wasNew = placeholder.Find("MascotModel") == null;
+
+        MascotAnimationController anim = MascotModelAttacher.Attach(placeholder.gameObject);
+        if (anim != null) _activeMascotAnim = anim;
+
+        if (wasNew)
+        {
+            Transform model = placeholder.Find("MascotModel");
+            if (model != null)
+            {
+                float mult = isUiSlot ? scanUiRakuScaleMultiplier : arRakuScaleMultiplier;
+                model.localScale *= Mathf.Max(0.1f, mult);
+                if (isUiSlot)
+                {
+                    placeholder.localPosition = new Vector3(0f, -110f, -120f);
+                    placeholder.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                }
+            }
+        }
     }
 
     // ModeState
@@ -320,13 +440,11 @@ public class WasteScanController : MonoBehaviour
         _currentState = state;
         bool isScan = _currentState == ScanModeState.ScanFraming;
 
-        // 1. Panel & tombol sesuai mode
         if (bottomChatPanel != null) bottomChatPanel.SetActive(!isScan);
         if (spawnToggleButton != null) spawnToggleButton.gameObject.SetActive(!isScan);
         if (scanButton != null) scanButton.gameObject.SetActive(isScan);
         if (chatController != null) chatController.SetInputEnabled(!isScan && !_isScanning);
 
-        // 2. Maskot & Bubble (benar-benar terpisah antara Chat AR dan Scan UI)
         if (isScan)
         {
             if (arMascotRoot != null) arMascotRoot.SetActive(false);
@@ -335,6 +453,7 @@ public class WasteScanController : MonoBehaviour
             {
                 mascotSlotObject.SetActive(true);
                 ForceEnableRenderers(mascotSlotObject);
+                EnsureRakuAttached(mascotSlotObject, true);
             }
             if (mascotSlotRect != null)
             {
@@ -348,7 +467,7 @@ public class WasteScanController : MonoBehaviour
             }
             if (mascotBubble != null && !_isScanning)
             {
-                if (showGreetingIfVisible) mascotBubble.ShowMessage("Arahkan kamera ke sampah lalu klik Scan.");
+                if (showGreetingIfVisible) mascotBubble.ShowMessage("Arahkan kamera ke sampah lalu klik Mulai Scan.");
                 else mascotBubble.SetVisible(true);
             }
         }
@@ -359,7 +478,11 @@ public class WasteScanController : MonoBehaviour
             if (arMascotRoot != null)
             {
                 arMascotRoot.SetActive(_isArMascotSpawned);
-                if (_isArMascotSpawned) ForceEnableRenderers(arMascotRoot);
+                if (_isArMascotSpawned)
+                {
+                    ForceEnableRenderers(arMascotRoot);
+                    EnsureRakuAttached(arMascotRoot, false);
+                }
             }
             if (bubblePanelRect != null)
             {
@@ -455,6 +578,9 @@ public class WasteScanController : MonoBehaviour
             FinishScan(requestId);
             yield break;
         }
+
+        if (_activeMascotAnim != null)
+            _activeMascotAnim.SetState(MascotAnimationController.State.Listen);
 
         ShowBubbleMessage("Arahkan kamera ke sampah...");
         if (hudController != null) hudController.SetStatus("Ambil Frame...");
@@ -571,6 +697,11 @@ public class WasteScanController : MonoBehaviour
         try
         {
             ShowBubbleMessage(finalMessage);
+            if (_activeMascotAnim != null)
+            {
+                float talkSec = Mathf.Clamp(finalMessage.Length * 0.06f, 2.5f, 8f);
+                _activeMascotAnim.TalkFor(talkSec);
+            }
             if (hudController != null) hudController.SetStatus(finalStatus);
             if (succeeded) TryAwardScanPointsOnce();
         }
