@@ -165,8 +165,8 @@ public class MainMenuController : MonoBehaviour
             model.localRotation = Quaternion.Euler(0f, rakuYaw, 0f);
         }
 
-        if (_menuMascotAnim != null)
-            _menuMascotAnim.SetState(MascotAnimationController.State.Wave);
+        //if (_menuMascotAnim != null)
+        //    _menuMascotAnim.SetState(MascotAnimationController.State.Wave);
     }
 
     // MascotBobbing

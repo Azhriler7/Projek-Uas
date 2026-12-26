@@ -50,6 +50,7 @@ public class MascotAnimationController : MonoBehaviour
                 skin.updateWhenOffscreen = true;
             }
         }
+        _animator.applyRootMotion = true;
         _animator.Play(EntryState, 0, 0f);
         _animator.Update(0f);
         LateUpdate();
@@ -83,6 +84,7 @@ public class MascotAnimationController : MonoBehaviour
         }
         Destroy(_entryMaterial);
         _entryMaterial = null;
+        if (_animator != null) _animator.applyRootMotion = false;
     }
 
     private void OnDestroy()
