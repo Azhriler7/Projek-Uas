@@ -154,7 +154,7 @@ public class GeminiRagChatController : MonoBehaviour
     {
         if (!autoSpawnMascotOnSend) return;
         if (wasteScanController == null) wasteScanController = FindObjectOfType<WasteScanController>();
-        if (wasteScanController != null) wasteScanController.SpawnInFrontOfCamera();
+        if (wasteScanController != null) wasteScanController.EnsureSpawnedForChat();
     }
 
     private IEnumerator SendGeminiRequestRoutine(string userPrompt, string resolvedModel, string resolvedKey)
@@ -163,6 +163,9 @@ public class GeminiRagChatController : MonoBehaviour
         _pointsAwardedForCurrentRequest = false;
         SetInteractable(false);
         ShowReply("Raku sedang berpikir...", "Memproses...");
+
+        if (wasteScanController != null && wasteScanController.ActiveMascotAnim != null)
+            wasteScanController.ActiveMascotAnim.SetState(MascotAnimationController.State.Listen);
 
         string url = $"https://generativelanguage.googleapis.com/v1beta/models/{resolvedModel}:generateContent?key={UnityWebRequest.EscapeURL(resolvedKey)}";
         string bodyJson = BuildRequestBodyJson(userPrompt);
@@ -209,6 +212,11 @@ public class GeminiRagChatController : MonoBehaviour
         try
         {
             ShowReply(finalMessage, finalStatus);
+            if (wasteScanController != null && wasteScanController.ActiveMascotAnim != null)
+            {
+                float talkSec = Mathf.Clamp(finalMessage.Length * 0.06f, 2.5f, 8f);
+                wasteScanController.ActiveMascotAnim.TalkFor(talkSec);
+            }
             if (shouldAwardPoints) TryAwardPointsOnce();
         }
         finally

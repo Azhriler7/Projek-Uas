@@ -2036,6 +2036,10 @@ MonoBehaviour:
   maxCaptureDimension: 768
   frontSpawnDistance: 1.25
   frontSpawnVerticalOffset: -0.18
+  arRakuScaleMultiplier: 3
+  scanUiRakuScaleMultiplier: 12
+  headHeightFactor: 1.13
+  chatBubbleFollowOffset: {x: 0, y: 20}
   modeSwitchButton: {fileID: 2065778257}
   switchBallRect: {fileID: 147898670}
   switchLabelText: {fileID: 2063556001}
