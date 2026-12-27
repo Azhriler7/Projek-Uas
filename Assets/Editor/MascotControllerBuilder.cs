@@ -83,7 +83,9 @@ public static class MascotControllerBuilder
             states[clipName] = state;
         }
 
-        if (states.ContainsKey("Idle"))
+        if (states.ContainsKey("Entry"))
+            stateMachine.defaultState = states["Entry"];
+        else if (states.ContainsKey("Idle"))
             stateMachine.defaultState = states["Idle"];
 
         // Transisi sekali main: masuk tanpa exit time, balik ke Idle

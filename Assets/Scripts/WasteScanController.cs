@@ -248,7 +248,10 @@ public class WasteScanController : MonoBehaviour
         RectTransform parentRect = bubblePanelRect.parent as RectTransform;
         if (parentRect == null) return;
 
-        Camera uiCam = (hudCanvas != null && hudCanvas.renderMode == RenderMode.ScreenSpaceOverlay) ? null : cam;
+        Camera uiCam = (hudCanvas != null && hudCanvas.renderMode != RenderMode.ScreenSpaceOverlay)
+            ? hudCanvas.worldCamera
+            : null;
+
         if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, screenPos, uiCam, out Vector2 localPoint))
             return;
 
@@ -271,8 +274,11 @@ public class WasteScanController : MonoBehaviour
 
         arCamera = cam;
         hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
-        hudCanvas.worldCamera = cam;
-        hudCanvas.planeDistance = Mathf.Max(0.5f, canvasPlaneDistance);
+        if (hudCanvas.worldCamera == null)
+        {
+            hudCanvas.worldCamera = cam;
+            hudCanvas.planeDistance = Mathf.Max(0.5f, canvasPlaneDistance);
+        }
     }
 
     private static Camera FindVuforiaCamera()
@@ -448,6 +454,7 @@ public class WasteScanController : MonoBehaviour
         if (isScan)
         {
             if (arMascotRoot != null) arMascotRoot.SetActive(false);
+            if (vuforiaMascotAnchor != null) vuforiaMascotAnchor.gameObject.SetActive(_isArMascotSpawned);
 
             if (mascotSlotObject != null)
             {
