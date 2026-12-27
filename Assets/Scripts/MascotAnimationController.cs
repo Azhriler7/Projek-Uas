@@ -30,6 +30,11 @@ public class MascotAnimationController : MonoBehaviour
     private bool[] _normalUpdateWhenOffscreen;
     private AnimatorCullingMode _normalCulling;
     private Material _entryMaterial;
+    private Vector3 _restPosition;
+    private float _normalSpeed;
+    private bool _entryReady;
+    private Coroutine _entryStartRoutine;
+    [SerializeField, Min(0f)] private float entryStartDelay = 0.3f;
     private Transform _ground;
     private static readonly int EntryState = Animator.StringToHash("Base Layer.Entry");
     private static readonly int GroundPlane = Shader.PropertyToID("_GroundPlane");
@@ -39,12 +44,27 @@ public class MascotAnimationController : MonoBehaviour
         if (!BeginGroundMotion(ground, atlas, EntryState, 0f)) return;
         MascotBubble bubble = ground.GetComponentInChildren<MascotBubble>();
         if (bubble != null) bubble.Hide();
+        if (!_entryReady)
+            _entryStartRoutine = StartCoroutine(StartFirstEntry());
+        else if (Effects != null) Effects.Soil();
+    }
+
+    private IEnumerator StartFirstEntry()
+    {
+        // Beri waktu untuk render awal. Spawn berikutnya bisa langsung bergerak.
+        for (int i = 0; i < 5; i++) yield return null;
+        if (entryStartDelay > 0f) yield return new WaitForSeconds(entryStartDelay);
+        _entryStartRoutine = null;
+        _entryReady = true;
+        _animator.speed = _normalSpeed;
         if (Effects != null) Effects.Soil();
     }
 
     public bool TryBurrow(Transform ground, Texture2D atlas, System.Action hidden)
     {
         if (_onHidden != null || _animator == null || !_animator.isActiveAndEnabled) return false;
+        // Saat masih di frame awal, pemanggil bisa langsung menyembunyikan Raku.
+        if (_entryStartRoutine != null) return false;
         // Membalik Entry yang masih berjalan dari posisi saat ini.
         float progress = _entryMaterial != null
             ? Mathf.Clamp01(_animator.GetCurrentAnimatorStateInfo(0).normalizedTime) : 1f;
@@ -60,11 +80,21 @@ public class MascotAnimationController : MonoBehaviour
     {
         if (_animator == null || !_animator.isActiveAndEnabled || _animator.runtimeAnimatorController == null ||
             !_animator.HasState(0, state) || atlas == null || ground == null) return false;
-        Shader shader = Resources.Load<Shader>("Mascot/RakuEntry");
-        if (shader == null || !shader.isSupported) return false;
+        if (_entryMaterial != null) return false;
+
+        // Jangan ubah material di Resources. Bidang potong mengikuti posisi tiap Raku.
+        Material template = Resources.Load<Material>("Mascot/RakuEntryMat");
+        if (template != null && template.shader != null && template.shader.isSupported &&
+            template.HasProperty(GroundPlane))
+            _entryMaterial = new Material(template);
+        else
+        {
+            Shader shader = Resources.Load<Shader>("Mascot/RakuEntry");
+            if (shader == null || !shader.isSupported) return false;
+            _entryMaterial = new Material(shader);
+        }
 
         _ground = ground;
-        _entryMaterial = new Material(shader);
         _entryMaterial.SetTexture("_BaseMap", atlas);
         _entryRenderers = GetComponentsInChildren<Renderer>(true);
         _normalMaterials = new Material[_entryRenderers.Length];
@@ -82,9 +112,13 @@ public class MascotAnimationController : MonoBehaviour
         }
         // Saat Raku tertutup tanah, culling dapat menghentikan pembaruan tulang
         // meski waktu klip terus berjalan. Batasi pengecualian ini ke Entry dan Burrow.
+        _restPosition = transform.localPosition;
+        _normalSpeed = _animator.speed;
         _normalCulling = _animator.cullingMode;
         _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         _animator.applyRootMotion = true;
+        ClearTriggers();
+        if (state == EntryState && !_entryReady) _animator.speed = 0f;
         _animator.Play(state, 0, start);
         _animator.Update(0f);
         UpdateGroundPlane();
@@ -134,6 +168,11 @@ public class MascotAnimationController : MonoBehaviour
 
     private void FinishEntry()
     {
+        if (_entryStartRoutine != null)
+        {
+            StopCoroutine(_entryStartRoutine);
+            _entryStartRoutine = null;
+        }
         if (_entryMaterial == null) return;
         for (int i = 0; i < _entryRenderers.Length; i++)
         {
@@ -148,8 +187,10 @@ public class MascotAnimationController : MonoBehaviour
         if (_animator != null)
         {
             _animator.applyRootMotion = false;
+            _animator.speed = _normalSpeed;
             _animator.cullingMode = _normalCulling;
         }
+        transform.localPosition = _restPosition;
     }
 
     public void ResetPresentation()
@@ -168,6 +209,12 @@ public class MascotAnimationController : MonoBehaviour
 
         _animator.Rebind();
         _animator.Update(0f);
+    }
+
+    private void OnDisable()
+    {
+        // Misalnya tab beranda ditutup ketika Entry masih menunggu render.
+        if (_entryMaterial != null && _onHidden == null) ResetPresentation();
     }
 
     private void OnDestroy()
@@ -275,7 +322,8 @@ public class MascotAnimationController : MonoBehaviour
         if (_animator != null)
         {
             _animator.applyRootMotion = false;
-            _animator.SetFloat("Speed", 0f);
+            if (_animator.isActiveAndEnabled && _animator.runtimeAnimatorController != null)
+                _animator.SetFloat("Speed", 0f);
         }
     }
 
@@ -287,14 +335,19 @@ public class MascotAnimationController : MonoBehaviour
         if (_entryMaterial == null) ApplyAnimatorState(state);
     }
 
-    private void ApplyAnimatorState(State state)
+    private void ClearTriggers()
     {
-        if (_animator == null || _animator.runtimeAnimatorController == null) return;
-
         _animator.ResetTrigger("Idle");
         _animator.ResetTrigger("Wave");
         _animator.ResetTrigger("Talk");
         _animator.ResetTrigger("Jump");
+    }
+
+    private void ApplyAnimatorState(State state)
+    {
+        if (_animator == null || _animator.runtimeAnimatorController == null) return;
+
+        ClearTriggers();
         switch (state)
         {
             case State.Idle:

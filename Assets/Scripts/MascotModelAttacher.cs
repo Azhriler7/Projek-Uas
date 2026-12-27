@@ -51,7 +51,10 @@ public static class MascotModelAttacher
 
         Transform existing = mascotRoot.transform.Find(ModelRootName);
         if (existing != null)
+        {
+            SetModelLayer(existing, mascotRoot.layer);
             return existing.GetComponent<MascotAnimationController>();
+        }
 
         GameObject modelPrefab = Resources.Load<GameObject>(ModelResourcePath);
         if (modelPrefab == null)
@@ -68,6 +71,7 @@ public static class MascotModelAttacher
         model.transform.localRotation = Quaternion.identity;
         model.transform.localScale = Vector3.one;
 
+        SetModelLayer(model.transform, mascotRoot.layer);
         ApplyAtlasMaterial(model);
         Normalize(model.transform, mascotRoot.transform);
 
@@ -109,6 +113,13 @@ public static class MascotModelAttacher
         if (!useHud) wrapper.PlayEntry(mascotRoot.transform, Resources.Load<Texture2D>(TextureResourcePath));
 
         return wrapper;
+    }
+
+    private static void SetModelLayer(Transform model, int layer)
+    {
+        model.gameObject.layer = layer;
+        for (int i = 0; i < model.childCount; i++)
+            SetModelLayer(model.GetChild(i), layer);
     }
 
     // Bubble digambar prosedural oleh MascotBubble sebagai satu

@@ -138,6 +138,8 @@ public static class MascotControllerBuilder
     {
         if (controller.layers.Length == 0) return false;
         AnimatorStateMachine stateMachine = controller.layers[0].stateMachine;
+        // Scan memakai controller yang sama. Entry hanya diputar setelah material siap.
+        if (stateMachine.defaultState == null || stateMachine.defaultState.name != "Idle") return false;
         if (stateMachine.states.Length < ClipNames.Length) return false;
         foreach (ChildAnimatorState child in stateMachine.states)
         {
