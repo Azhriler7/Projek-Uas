@@ -1,71 +1,147 @@
 using System.Collections;
 using UnityEngine;
 
-// Wrapper tipis di atas Animator Raku (rig Generic hasil Rigify).
-// Klip yang tersedia dari paket model: Idle, Wave, Talk, Walk, Run, Jump.
-// Animator Controller-nya dibuat oleh MascotControllerBuilder di editor,
-// supaya file controller hasil Unity 6 tidak perlu dipush ke repo 2022.
 public class MascotAnimationController : MonoBehaviour
 {
     public enum State { Idle, Listen, Talk, Wave, Walk, Run, Jump }
 
     public State CurrentState { get; private set; } = State.Idle;
 
+    [SerializeField] private float entryStartDelay = 0.3f;
+
     private Animator _animator;
     private Coroutine _talkRoutine;
     private Coroutine _greeting;
+    private Coroutine _entryStartRoutine;
+    private bool _waitingEntryStart;
     private Renderer[] _entryRenderers;
     private Material[] _normalMaterials;
     private bool[] _normalUpdateWhenOffscreen;
     private Material _entryMaterial;
     private Transform _ground;
+    private Vector3 _savedLocalPos;
+    private bool _hasSavedLocalPos;
+    private float _entryPlayElapsed;
     private static readonly int EntryState = Animator.StringToHash("Base Layer.Entry");
     private static readonly int GroundPlane = Shader.PropertyToID("_GroundPlane");
+
+    // Durasi satu klip Talk dari paket model, sekitar 3,4 detik.
+    private const float TalkClipSeconds = 3.4f;
 
     public void PlayEntry(Transform ground, Texture2D atlas)
     {
         if (_animator == null || _animator.runtimeAnimatorController == null ||
             !_animator.HasState(0, EntryState) || atlas == null) return;
 
-        Shader shader = Resources.Load<Shader>("Mascot/RakuEntry");
-        if (shader == null || !shader.isSupported) return;
+        FinishEntry();
 
-        MascotBubble bubble = ground.GetComponentInChildren<MascotBubble>();
+        MascotBubble bubble = ground != null ? ground.GetComponentInChildren<MascotBubble>() : null;
         if (bubble != null) bubble.Hide();
 
         _ground = ground;
-        _entryMaterial = new Material(shader);
-        _entryMaterial.SetTexture("_BaseMap", atlas);
-        _entryRenderers = GetComponentsInChildren<Renderer>(true);
-        _normalMaterials = new Material[_entryRenderers.Length];
-        _normalUpdateWhenOffscreen = new bool[_entryRenderers.Length];
-        for (int i = 0; i < _entryRenderers.Length; i++)
+
+        Material templateMat = Resources.Load<Material>("Mascot/RakuEntryMat");
+        if (templateMat != null && templateMat.shader != null && templateMat.shader.isSupported)
         {
-            Renderer renderer = _entryRenderers[i];
-            _normalMaterials[i] = renderer.sharedMaterial;
-            renderer.sharedMaterial = _entryMaterial;
-            if (renderer is SkinnedMeshRenderer skin)
+            _entryMaterial = new Material(templateMat);
+        }
+        else
+        {
+            Shader shader = Resources.Load<Shader>("Mascot/RakuEntry");
+            if (shader != null && shader.isSupported)
+                _entryMaterial = new Material(shader);
+        }
+
+        if (_entryMaterial != null)
+        {
+            _entryMaterial.SetTexture("_BaseMap", atlas);
+            _entryRenderers = GetComponentsInChildren<Renderer>(true);
+            _normalMaterials = new Material[_entryRenderers.Length];
+            _normalUpdateWhenOffscreen = new bool[_entryRenderers.Length];
+            for (int i = 0; i < _entryRenderers.Length; i++)
             {
-                _normalUpdateWhenOffscreen[i] = skin.updateWhenOffscreen;
-                skin.updateWhenOffscreen = true;
+                Renderer renderer = _entryRenderers[i];
+                _normalMaterials[i] = renderer.sharedMaterial;
+                renderer.sharedMaterial = _entryMaterial;
+                if (renderer is SkinnedMeshRenderer skin)
+                {
+                    _normalUpdateWhenOffscreen[i] = skin.updateWhenOffscreen;
+                    skin.updateWhenOffscreen = true;
+                }
             }
         }
+
+        ClearAllTriggers();
+
+        // Tahan di frame 0 (daun di tanah) selama entryStartDelay detik agar render stabil dulu
+        _savedLocalPos = transform.localPosition;
+        _hasSavedLocalPos = true;
+
+        _waitingEntryStart = true;
         _animator.applyRootMotion = true;
+        _animator.speed = 0f;
         _animator.Play(EntryState, 0, 0f);
         _animator.Update(0f);
-        LateUpdate();
+        UpdateGroundPlane();
+
+        if (_entryStartRoutine != null) StopCoroutine(_entryStartRoutine);
+        _entryStartRoutine = StartCoroutine(StartEntryAfterLagRoutine());
+    }
+
+    private IEnumerator StartEntryAfterLagRoutine()
+    {
+        // Wajib lewat 5 frame render dulu supaya cold-start / loading APK benar-benar selesai
+        for (int i = 0; i < 5; i++)
+            yield return null;
+
+        // Pakai WaitForSeconds (bukan Realtime) agar tidak habis saat layar freeze loading
+        if (entryStartDelay > 0f)
+            yield return new WaitForSeconds(entryStartDelay);
+
+        ClearAllTriggers();
+
+        _entryPlayElapsed = 0f;
+        _waitingEntryStart = false;
+        _entryStartRoutine = null;
+
+        if (_animator != null)
+        {
+            _animator.Play(EntryState, 0, 0f);
+            _animator.speed = 1f;
+            _animator.Update(0f);
+        }
+    }
+
+    private void ClearAllTriggers()
+    {
+        if (_animator == null) return;
+        _animator.ResetTrigger("Idle");
+        _animator.ResetTrigger("Talk");
+        _animator.ResetTrigger("Wave");
+        _animator.ResetTrigger("Jump");
     }
 
     private void LateUpdate()
     {
         if (_entryMaterial == null) return;
+
+        UpdateGroundPlane();
+
+        if (_waitingEntryStart) return;
+
+        _entryPlayElapsed += Time.deltaTime;
+        if (_entryPlayElapsed < 0.25f) return;
+
         if (_animator.GetCurrentAnimatorStateInfo(0).fullPathHash != EntryState)
         {
             FinishEntry();
             if (CurrentState != State.Idle) SetState(CurrentState);
-            return;
         }
+    }
 
+    private void UpdateGroundPlane()
+    {
+        if (_entryMaterial == null || _ground == null) return;
         Vector3 normal = _ground.up;
         _entryMaterial.SetVector(GroundPlane,
             new Vector4(normal.x, normal.y, normal.z, -Vector3.Dot(normal, _ground.position)));
@@ -73,6 +149,25 @@ public class MascotAnimationController : MonoBehaviour
 
     private void FinishEntry()
     {
+        if (_entryStartRoutine != null)
+        {
+            StopCoroutine(_entryStartRoutine);
+            _entryStartRoutine = null;
+        }
+        _waitingEntryStart = false;
+
+        if (_animator != null)
+        {
+            _animator.speed = 1f;
+            _animator.applyRootMotion = false;
+        }
+
+        if (_hasSavedLocalPos)
+        {
+            transform.localPosition = _savedLocalPos;
+            _hasSavedLocalPos = false;
+        }
+
         if (_entryMaterial == null) return;
         for (int i = 0; i < _entryRenderers.Length; i++)
         {
@@ -84,7 +179,6 @@ public class MascotAnimationController : MonoBehaviour
         }
         Destroy(_entryMaterial);
         _entryMaterial = null;
-        if (_animator != null) _animator.applyRootMotion = false;
     }
 
     private void OnDestroy()
@@ -111,10 +205,6 @@ public class MascotAnimationController : MonoBehaviour
         if (bubble != null) bubble.ShowMessage(message);
         TalkFor(seconds);
     }
-
-
-    // Durasi satu klip Talk dari paket model, sekitar 3,4 detik.
-    private const float TalkClipSeconds = 3.4f;
 
     public void Bind(Animator animator)
     {
@@ -144,7 +234,6 @@ public class MascotAnimationController : MonoBehaviour
         {
             case State.Idle:
             case State.Listen:
-                // Belum ada klip Listen khusus, Idle dipakai saat menunggu.
                 _animator.SetFloat("Speed", 0f);
                 _animator.SetTrigger("Idle");
                 break;
@@ -172,8 +261,6 @@ public class MascotAnimationController : MonoBehaviour
             _animator.SetFloat("Speed", speed);
     }
 
-    // Bicara selama durasi bubble jawaban tampil. Klip Talk diulang
-    // kalau jawabannya lebih panjang dari satu klip, lalu balik ke Idle.
     public void TalkFor(float seconds)
     {
         if (_greeting != null)

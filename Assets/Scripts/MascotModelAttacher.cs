@@ -50,7 +50,10 @@ public static class MascotModelAttacher
 
         Transform existing = mascotRoot.transform.Find(ModelRootName);
         if (existing != null)
+        {
+            SetLayerRecursively(existing.gameObject, mascotRoot.layer);
             return existing.GetComponent<MascotAnimationController>();
+        }
 
         GameObject modelPrefab = Resources.Load<GameObject>(ModelResourcePath);
         if (modelPrefab == null)
@@ -66,6 +69,9 @@ public static class MascotModelAttacher
         model.transform.localPosition = Vector3.zero;
         model.transform.localRotation = Quaternion.identity;
         model.transform.localScale = Vector3.one;
+
+        // Samakan layer model dengan parent-nya (misal Layer UI untuk UICamera di Mode Scan)
+        SetLayerRecursively(model, mascotRoot.layer);
 
         ApplyAtlasMaterial(model);
         Normalize(model.transform, mascotRoot.transform);
@@ -106,6 +112,14 @@ public static class MascotModelAttacher
         wrapper.PlayEntry(mascotRoot.transform, Resources.Load<Texture2D>(TextureResourcePath));
 
         return wrapper;
+    }
+
+    private static void SetLayerRecursively(GameObject obj, int layer)
+    {
+        if (obj == null) return;
+        obj.layer = layer;
+        foreach (Transform child in obj.transform)
+            SetLayerRecursively(child.gameObject, layer);
     }
 
     // Bubble digambar prosedural oleh MascotBubble sebagai satu
@@ -203,12 +217,6 @@ public static class MascotModelAttacher
         return null;
     }
 
-    // Atlas tekstur Raku dipasang sebagai Base Map material URP Unlit.
-    // Atlasnya sudah punya shading bawaan, sedangkan normal FBX ini
-    // menghadap ke dalam di Unity sehingga material Lit membuatnya
-    // jadi siluet hitam (sudah dites di Unity 6). Unlit membuat Raku
-    // terbaca jelas di AR dan konsisten di Unity 2022 maupun 6.
-    // Dibuat saat runtime supaya tidak perlu file .mat hasil Unity 6.
     private static void ApplyAtlasMaterial(GameObject model)
     {
         Texture2D atlas = Resources.Load<Texture2D>(TextureResourcePath);
@@ -234,9 +242,6 @@ public static class MascotModelAttacher
             renderer.sharedMaterial = material;
     }
 
-    // Tinggi model sumber sekitar 1,15 meter. Normalisasi di sini membuat
-    // Raku tampil sekitar 33 cm di AR, kaki di titik root, sama di
-    // Unity 2022 dan Unity 6.
     private static void Normalize(Transform model, Transform root)
     {
         Bounds bounds;
@@ -268,25 +273,25 @@ public static class MascotModelAttacher
             Vector3 max = worldBounds.max;
 
             for (int x = 0; x < 2; x++)
-            for (int y = 0; y < 2; y++)
-            for (int z = 0; z < 2; z++)
-            {
-                Vector3 corner = new Vector3(
-                    x == 0 ? min.x : max.x,
-                    y == 0 ? min.y : max.y,
-                    z == 0 ? min.z : max.z);
-                Vector3 localCorner = root.InverseTransformPoint(corner);
+                for (int y = 0; y < 2; y++)
+                    for (int z = 0; z < 2; z++)
+                    {
+                        Vector3 corner = new Vector3(
+                            x == 0 ? min.x : max.x,
+                            y == 0 ? min.y : max.y,
+                            z == 0 ? min.z : max.z);
+                        Vector3 localCorner = root.InverseTransformPoint(corner);
 
-                if (!hasBounds)
-                {
-                    localBounds = new Bounds(localCorner, Vector3.zero);
-                    hasBounds = true;
-                }
-                else
-                {
-                    localBounds.Encapsulate(localCorner);
-                }
-            }
+                        if (!hasBounds)
+                        {
+                            localBounds = new Bounds(localCorner, Vector3.zero);
+                            hasBounds = true;
+                        }
+                        else
+                        {
+                            localBounds.Encapsulate(localCorner);
+                        }
+                    }
         }
 
         return hasBounds;

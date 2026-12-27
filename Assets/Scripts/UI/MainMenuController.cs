@@ -122,7 +122,14 @@ public class MainMenuController : MonoBehaviour
     {
         AttachRakuToMenuSlot();
         if (speechBubbleText != null && speechBubbleText.transform.parent != null)
-            MascotBubble.ApplySproutStyle(speechBubbleText.transform.parent.gameObject, speechBubbleText, 820f, 132f);
+        {
+            GameObject bubbleObj = speechBubbleText.transform.parent.gameObject;
+            MascotBubble.ApplySproutStyle(bubbleObj, speechBubbleText, 680f, 165f);
+
+            RectTransform bubRt = bubbleObj.GetComponent<RectTransform>();
+            if (bubRt != null)
+                bubRt.anchoredPosition = new Vector2(0f, -100f); // Makin minus = makin turun mendekati Raku
+        }
     }
 
     private void OnEnable()
