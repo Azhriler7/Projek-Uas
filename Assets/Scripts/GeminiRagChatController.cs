@@ -1,47 +1,12 @@
-using System;
 using System.Collections;
-using System.Text;
 using TMPro;
 using UnityEngine;
-using UnityEngine.Networking;
 using UnityEngine.UI;
 
 public class GeminiRagChatController : MonoBehaviour
 {
-    [Serializable]
-    private class GeminiResponse
-    {
-        public Candidate[] candidates;
-        public GeminiError error;
-    }
-
-    [Serializable]
-    private class GeminiError
-    {
-        public int code;
-        public string message;
-    }
-
-    [Serializable]
-    private class Candidate
-    {
-        public Content content;
-    }
-
-    [Serializable]
-    private class Content
-    {
-        public Part[] parts;
-    }
-
-    [Serializable]
-    private class Part
-    {
-        public string text;
-    }
-
     [Header("Gemini Config")]
-    [SerializeField] private string modelName = "gemini-3.5-flash-lite";
+    [SerializeField] private string modelName = RakuGemini.DefaultModel;
     [SerializeField] private string apiKey = "";
     [SerializeField] private int pointsPerValidReply = 5;
     [SerializeField] private int maxOutputTokens = 160;
@@ -61,8 +26,11 @@ public class GeminiRagChatController : MonoBehaviour
     [SerializeField] private MascotBubble mascotBubble;
     [SerializeField] private ArHudController hudController;
 
-    public string ApiKey => apiKey;
+    internal string ApiKey => RakuGemini.ResolveKey(apiKey);
+    private RakuWasteGuide.Rule _previousItem;
 
+    public bool IsEngaged => _isRequestInFlight || (inputField != null &&
+        (inputField.isFocused || !string.IsNullOrWhiteSpace(inputField.text)));
     private bool _isRequestInFlight;
     private bool _pointsAwardedForCurrentRequest;
     private bool _listenersBound;
@@ -81,13 +49,10 @@ public class GeminiRagChatController : MonoBehaviour
     private void OnDisable()
     {
         UnbindListeners();
+        StopAllCoroutines();
         _isRequestInFlight = false;
-    }
-
-    private void OnDestroy()
-    {
-        UnbindListeners();
-        _isRequestInFlight = false;
+        _previousItem = null;
+        SetInputEnabled(wasteScanController == null || wasteScanController.ChatEnabled);
     }
 
     // ListenerBinding
@@ -103,6 +68,8 @@ public class GeminiRagChatController : MonoBehaviour
         {
             inputField.onSubmit.RemoveListener(OnInputSubmitted);
             inputField.onSubmit.AddListener(OnInputSubmitted);
+            inputField.onSelect.AddListener(StartTyping);
+            inputField.onDeselect.AddListener(StopTyping);
         }
         _listenersBound = true;
     }
@@ -111,8 +78,23 @@ public class GeminiRagChatController : MonoBehaviour
     {
         if (!_listenersBound) return;
         if (sendButton != null) sendButton.onClick.RemoveListener(OnSendClicked);
-        if (inputField != null) inputField.onSubmit.RemoveListener(OnInputSubmitted);
+        if (inputField != null)
+        {
+            inputField.onSubmit.RemoveListener(OnInputSubmitted);
+            inputField.onSelect.RemoveListener(StartTyping);
+            inputField.onDeselect.RemoveListener(StopTyping);
+        }
         _listenersBound = false;
+    }
+
+    private void StartTyping(string _)
+    {
+        if (wasteScanController != null) wasteScanController.FocusInput(true);
+    }
+
+    private void StopTyping(string _)
+    {
+        if (wasteScanController != null) wasteScanController.FocusInput(false);
     }
 
     private void OnInputSubmitted(string _)
@@ -132,6 +114,7 @@ public class GeminiRagChatController : MonoBehaviour
     public void OnSendClicked()
     {
         if (_isRequestInFlight || inputField == null) return;
+        if (wasteScanController != null && !wasteScanController.ChatEnabled) return;
 
         string prompt = inputField.text != null ? inputField.text.Trim() : string.Empty;
         if (string.IsNullOrEmpty(prompt)) return;
@@ -140,16 +123,8 @@ public class GeminiRagChatController : MonoBehaviour
         MascotAnimationController animator = GetActiveAnimator();
         if (animator != null) animator.SetState(MascotAnimationController.State.Listen);
 
-        string resolvedKey = ResolveApiKey();
-        if (string.IsNullOrEmpty(resolvedKey))
-        {
-            ShowReply("API Key belum diisi di Inspector atau GEMINI_API_KEY.", "Cek Key");
-            return;
-        }
-
-        string resolvedModel = string.IsNullOrWhiteSpace(modelName) ? "gemini-3.5-flash-lite" : modelName.Trim();
         inputField.text = string.Empty;
-        StartCoroutine(SendGeminiRequestRoutine(prompt, resolvedModel, resolvedKey));
+        StartCoroutine(SendGeminiRequestRoutine(prompt));
     }
 
     private void EnsureMascotSpawnedForChat()
@@ -159,124 +134,65 @@ public class GeminiRagChatController : MonoBehaviour
         if (wasteScanController != null) wasteScanController.EnsureSpawnedForChat();
     }
 
-    private IEnumerator SendGeminiRequestRoutine(string userPrompt, string resolvedModel, string resolvedKey)
+    private IEnumerator SendGeminiRequestRoutine(string prompt)
     {
         _isRequestInFlight = true;
         _pointsAwardedForCurrentRequest = false;
-        SetInteractable(false);
-        ShowReply("Raku sedang berpikir...", "Memproses...");
-
-        if (wasteScanController != null && wasteScanController.ActiveMascotAnim != null)
-            wasteScanController.ActiveMascotAnim.SetState(MascotAnimationController.State.Listen);
-
-        string url = $"https://generativelanguage.googleapis.com/v1beta/models/{resolvedModel}:generateContent?key={UnityWebRequest.EscapeURL(resolvedKey)}";
-        string bodyJson = BuildRequestBodyJson(userPrompt);
-
-        string finalMessage = "Maaf, coba tanyakan lagi.";
-        string finalStatus = "RAG Siap";
-        bool shouldAwardPoints = false;
-
-        using (UnityWebRequest req = new UnityWebRequest(url, "POST"))
-        {
-            req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(bodyJson));
-            req.downloadHandler = new DownloadHandlerBuffer();
-            req.SetRequestHeader("Content-Type", "application/json");
-            req.timeout = Mathf.Clamp(Mathf.RoundToInt(requestTimeoutSeconds), 5, 60);
-
-            yield return req.SendWebRequest();
-            string rawBodyText = req.downloadHandler != null ? req.downloadHandler.text : string.Empty;
-
-            if (req.result == UnityWebRequest.Result.Success && req.responseCode >= 200 && req.responseCode < 300)
-            {
-                string cleaned = MascotBubble.SanitizePlainText(ExtractReplyText(rawBodyText, out string apiError));
-                if (!string.IsNullOrWhiteSpace(cleaned))
-                {
-                    finalMessage = cleaned;
-                    shouldAwardPoints = true;
-                    finalStatus = "RAG Siap";
-                }
-                else if (!string.IsNullOrWhiteSpace(apiError))
-                {
-                    finalMessage = "Respons model bermasalah. Cek nama model di Inspector.";
-                    finalStatus = "Error API";
-                    Debug.LogWarning($"[GeminiRagChatController] API error: {apiError}");
-                }
-            }
-            else
-            {
-                long code = req.responseCode;
-                finalMessage = BuildHttpErrorMessage(code, req.result);
-                finalStatus = code == 0 ? "Timeout" : $"Error {code}";
-                Debug.LogWarning($"[GeminiRagChatController] HTTP {code} ({req.result}): {req.error} | {Truncate(rawBodyText, 240)}");
-            }
-        }
-
+        SetInputEnabled(false);
         try
         {
-            ShowReply(finalMessage, finalStatus);
-            if (wasteScanController != null && wasteScanController.ActiveMascotAnim != null)
+            var rules = RakuWasteGuide.Retrieve(prompt, _previousItem);
+            string answer = RakuWasteGuide.LocalAnswer(prompt, rules);
+            string status = RakuGemini.LocalStatus;
+            _previousItem = rules.Count == 1 && rules[0].Id != null ? rules[0] : null;
+
+            // Pertahankan petunjuk khusus dan B3 secara utuh, termasuk saat ada koneksi.
+            string key = ApiKey;
+            if (RakuGemini.Available(key) && RakuWasteGuide.CanParaphrase(rules))
             {
-                float talkSec = Mathf.Clamp(finalMessage.Length * 0.06f, 2.5f, 8f);
-                wasteScanController.ActiveMascotAnim.TalkFor(talkSec);
+                ShowReply("Raku sedang berpikir...", "Memproses...");
+                string body = RakuGemini.BuildBody(RakuGemini.ChatInstruction(rules[0].Answer), prompt, null, maxOutputTokens);
+                string reply = null;
+                yield return RakuGemini.Generate(key, modelName, body, requestTimeoutSeconds, text => reply = text);
+                string clean = MascotBubble.SanitizePlainText(reply);
+                if (RakuWasteGuide.MatchesCategory(clean, rules[0]))
+                {
+                    answer = clean;
+                    status = "Chat Raku";
+                }
             }
-            if (shouldAwardPoints) TryAwardPointsOnce();
+
+            if (wasteScanController != null && !wasteScanController.ChatMascotVisible) yield break;
+            bool earned = rules.Count > 0 && TryAwardPointsOnce();
+            ShowReply(answer, status, earned);
         }
         finally
         {
             _isRequestInFlight = false;
-            SetInteractable(true);
+            SetInputEnabled(wasteScanController == null || wasteScanController.ChatEnabled);
         }
-    }
-
-    // PromptBody
-    private string BuildRequestBodyJson(string userPrompt)
-    {
-        string sys =
-            "Kamu adalah Raku, maskot edukasi pilah sampah kampus. " +
-            "Jawab sangat singkat (1 sampai 2 kalimat) dalam Bahasa Indonesia polos tanpa markdown, tanpa tanda bintang, tanpa pagar, dan tanpa emoji atau emotikon. " +
-            "Gunakan aturan pilah kampus: Organik, Anorganik, dan B3, termasuk kontaminasi cup kopi dan kardus berminyak.";
-
-        return "{" +
-               $"\"systemInstruction\":{{\"parts\":[{{\"text\":\"{EscapeJson(sys)}\"}}]}}," +
-               "\"contents\":[{\"parts\":[{\"text\":\"" + EscapeJson(userPrompt) + "\"}]}]," +
-               $"\"generationConfig\":{{\"maxOutputTokens\":{Mathf.Max(32, maxOutputTokens)},\"temperature\":0.25}}" +
-               "}";
     }
 
     // PointsGuard
-    private void TryAwardPointsOnce()
+    private bool TryAwardPointsOnce()
     {
-        if (_pointsAwardedForCurrentRequest) return;
+        if (_pointsAwardedForCurrentRequest || pointsPerValidReply <= 0) return false;
         _pointsAwardedForCurrentRequest = true;
 
         float now = Time.unscaledTime;
-        if (chatPointCooldownSeconds > 0f && now - _lastPointAwardTime < chatPointCooldownSeconds) return;
+        if (chatPointCooldownSeconds > 0f && now - _lastPointAwardTime < chatPointCooldownSeconds) return false;
 
         LocalPointsManager pm = LocalPointsManager.EnsureInstance();
-        if (pm != null && pointsPerValidReply > 0)
-        {
-            int granted = pm.AwardRagChatPoints(pointsPerValidReply);
-            if (granted > 0) _lastPointAwardTime = now;
-        }
+        int granted = pm != null ? pm.AwardRagChatPoints(pointsPerValidReply) : 0;
+        if (granted > 0) _lastPointAwardTime = now;
         if (hudController != null) hudController.RefreshPoints();
+        return granted > 0;
     }
 
     // Helpers
-    private string ResolveApiKey()
-    {
-        if (!string.IsNullOrWhiteSpace(apiKey)) return apiKey.Trim();
-        string envKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
-        return string.IsNullOrWhiteSpace(envKey) ? string.Empty : envKey.Trim();
-    }
-
-    private void SetInteractable(bool state)
-    {
-        if (sendButton != null) sendButton.interactable = state;
-        if (inputField != null) inputField.interactable = state;
-    }
-
     private MascotAnimationController GetActiveAnimator()
     {
+        if (wasteScanController != null) return wasteScanController.ActiveMascotAnim;
         if (fallbackSpawner != null && fallbackSpawner.CurrentAnimator != null)
             return fallbackSpawner.CurrentAnimator;
         if (mascotAnchor != null && mascotAnchor.ActiveAnimator != null)
@@ -290,60 +206,26 @@ public class GeminiRagChatController : MonoBehaviour
         return Mathf.Clamp(0.6f + length * 0.025f, 1.5f, 6f);
     }
 
-    private void ShowReply(string message, string status)
+    private void ShowReply(string message, string status, bool earned = false)
     {
         string clean = MascotBubble.SanitizePlainText(message);
-        if (mascotBubble != null) mascotBubble.ShowMessage(clean);
+        // Jangan timpa petunjuk Scan dengan balasan chat yang terlambat.
+        if (wasteScanController != null && !wasteScanController.ChatMascotVisible) return;
+        MascotBubble activeBubble = mascotBubble;
+        if (wasteScanController == null)
+        {
+            if (fallbackSpawner != null && fallbackSpawner.CurrentBubble != null)
+                activeBubble = fallbackSpawner.CurrentBubble;
+            else if (mascotAnchor != null && mascotAnchor.ActiveMascot != null)
+                activeBubble = mascotAnchor.ActiveMascot;
+        }
+        if (activeBubble != null) activeBubble.ShowMessage(clean);
         if (status != "Memproses...")
         {
             MascotAnimationController animator = GetActiveAnimator();
-            if (animator != null) animator.TalkFor(TalkDuration(clean));
+            if (animator != null) animator.TalkFor(TalkDuration(clean), earned, earned);
         }
         if (bannerText != null) bannerText.text = status;
         if (hudController != null) hudController.SetStatus(status);
     }
-
-    private static string BuildHttpErrorMessage(long code, UnityWebRequest.Result result)
-    {
-        if (code == 0 || result == UnityWebRequest.Result.ConnectionError) return "Koneksi gagal atau timeout. Coba lagi.";
-        if (code == 400) return "Permintaan chat tidak valid.";
-        if (code == 401 || code == 403) return "API Key ditolak. Periksa key di Inspector.";
-        if (code == 404) return "Model chat tidak ditemukan. Cek nama model.";
-        if (code == 429) return "Batas kuota chat tercapai. Tunggu sebentar.";
-        if (code >= 500) return "Server Gemini sedang sibuk. Coba lagi.";
-        return "Chat gagal diproses. Coba lagi.";
-    }
-
-    private static string EscapeJson(string s) =>
-        s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "");
-
-    private static string ExtractReplyText(string json, out string apiError)
-    {
-        apiError = string.Empty;
-        if (string.IsNullOrWhiteSpace(json)) return string.Empty;
-        GeminiResponse parsed;
-        try { parsed = JsonUtility.FromJson<GeminiResponse>(json); }
-        catch { return string.Empty; }
-
-        if (parsed == null) return string.Empty;
-        if (parsed.error != null && !string.IsNullOrWhiteSpace(parsed.error.message))
-            apiError = $"{parsed.error.code}: {parsed.error.message}";
-
-        if (parsed.candidates == null || parsed.candidates.Length == 0) return string.Empty;
-        Content content = parsed.candidates[0].content;
-        if (content == null || content.parts == null || content.parts.Length == 0) return string.Empty;
-
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < content.parts.Length; i++)
-        {
-            string t = content.parts[i].text;
-            if (string.IsNullOrWhiteSpace(t)) continue;
-            if (sb.Length > 0) sb.Append(' ');
-            sb.Append(t.Trim());
-        }
-        return sb.ToString().Trim();
-    }
-
-    private static string Truncate(string s, int maxLen) =>
-        string.IsNullOrEmpty(s) || s.Length <= maxLen ? s : s.Substring(0, maxLen) + "...";
 }

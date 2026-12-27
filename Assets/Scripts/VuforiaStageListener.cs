@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -16,10 +17,14 @@ public class VuforiaStageListener : MonoBehaviour
     [SerializeField] private VuforiaMascotAnchor mascotAnchor;
 
     private PlaneFinderBehaviour _planeFinder;
-    private float _lastTapTime = -10f;
+    private WasteScanController _controller;
+    private readonly List<RaycastResult> _hits = new List<RaycastResult>();
+    private Vector2 _pressPosition;
+    private bool _pendingTap;
 
     void Awake()
     {
+        _controller = FindObjectOfType<WasteScanController>();
         _planeFinder = FindObjectOfType<PlaneFinderBehaviour>();
 
         AnchorInputListenerBehaviour vuforiaInput =
@@ -36,57 +41,79 @@ public class VuforiaStageListener : MonoBehaviour
 
     void OnDisable()
     {
+        _pendingTap = false;
         if (positioningBehaviour != null)
             positioningBehaviour.OnContentPlaced.RemoveListener(HandleContentPlaced);
     }
 
     void Update()
     {
-        if (_planeFinder == null) return;
-        if (Time.time - _lastTapTime < 0.35f) return;
-
-        Vector2 screenPosition;
-        int pointerId;
-        if (!TryGetTap(out screenPosition, out pointerId)) return;
-
-        // Tap di tombol atau kolom chat bukan tap Ground Plane.
-        if (EventSystem.current != null &&
-            EventSystem.current.IsPointerOverGameObject(pointerId))
+        if (_planeFinder == null || (_controller != null && !_controller.CanPlaceOnGround))
+        {
+            _pendingTap = false;
             return;
+        }
 
-        _lastTapTime = Time.time;
-        _planeFinder.PerformHitTest(screenPosition);
+        var touch = Touchscreen.current;
+        if (touch != null)
+        {
+            var primary = touch.primaryTouch;
+            if (touch.touches[1].press.isPressed ||
+                primary.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Canceled)
+            {
+                _pendingTap = false;
+                return;
+            }
+            TrackTap(primary.position.ReadValue(), primary.press.wasPressedThisFrame,
+                primary.press.wasReleasedThisFrame);
+        }
+        else if (Mouse.current != null)
+        {
+            var mouse = Mouse.current;
+            TrackTap(mouse.position.ReadValue(), mouse.leftButton.wasPressedThisFrame,
+                mouse.leftButton.wasReleasedThisFrame);
+        }
     }
 
-    private static bool TryGetTap(out Vector2 screenPosition, out int pointerId)
+    private void TrackTap(Vector2 position, bool pressed, bool released)
     {
-        screenPosition = Vector2.zero;
-        pointerId = -1;
-
-        Touchscreen touchscreen = Touchscreen.current;
-        if (touchscreen != null &&
-            touchscreen.primaryTouch.press.wasPressedThisFrame)
+        if (pressed)
         {
-            screenPosition = touchscreen.primaryTouch.position.ReadValue();
-            pointerId = touchscreen.primaryTouch.touchId.ReadValue();
-            return true;
+            _pressPosition = position;
+            _pendingTap = !HitsHud(position);
         }
+        if (!_pendingTap) return;
 
-        // Cadangan untuk tes di Editor dengan mouse.
-        Mouse mouse = Mouse.current;
-        if (mouse != null && mouse.leftButton.wasPressedThisFrame)
+        // Drag, pinch dan tombol HUD tidak boleh memindahkan anchor.
+        float tolerance = Mathf.Max(12f, Screen.dpi * 0.08f);
+        if ((position - _pressPosition).sqrMagnitude > tolerance * tolerance)
+            _pendingTap = false;
+        if (!released || !_pendingTap) return;
+
+        _pendingTap = false;
+        if (HitsHud(position)) return;
+        if (_controller != null && _controller.HandleHeadTap(position)) return;
+        _planeFinder.PerformHitTest(position);
+    }
+
+    private bool HitsHud(Vector2 position)
+    {
+        EventSystem events = EventSystem.current;
+        if (events == null) return false;
+        _hits.Clear();
+        events.RaycastAll(new PointerEventData(events) { position = position }, _hits);
+        foreach (RaycastResult hit in _hits)
         {
-            screenPosition = mouse.position.ReadValue();
-            pointerId = -1;
-            return true;
+            if (hit.module is UnityEngine.UI.GraphicRaycaster) return true;
         }
-
         return false;
     }
 
     private void HandleContentPlaced(GameObject obj)
     {
-        if (mascotAnchor != null)
+        if (_controller != null)
+            _controller.OnContentPlaced(obj);
+        else if (mascotAnchor != null)
             mascotAnchor.PlaceMascotAtStage();
     }
 }

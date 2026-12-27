@@ -12,6 +12,13 @@ public class CameraFallbackSpawner : MonoBehaviour
 
     public void SpawnInFrontOfCamera()
     {
+        var controller = FindObjectOfType<WasteScanController>();
+        if (controller != null)
+        {
+            controller.SpawnInFrontOfCamera();
+            return;
+        }
+
         if (arCamera == null) arCamera = Camera.main;
         if (arCamera == null || mascotPrefab == null) return;
 

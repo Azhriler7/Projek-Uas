@@ -14,9 +14,21 @@ public class MascotAnimationController : MonoBehaviour
     private Animator _animator;
     private Coroutine _talkRoutine;
     private Coroutine _greeting;
+    private Transform _head, _sprout;
+    private Quaternion _headBase, _sproutBase;
+    private float _attention;
+    private bool _posed;
+    private Camera _lookAt;
+    private System.Action _onHidden;
+    private float _exitDeadline;
+    private bool _soilPlayed;
+    public RakuFeedback Effects { get; set; }
+    public bool Busy => _entryMaterial != null || _talkRoutine != null || _greeting != null || CurrentState != State.Idle;
+    private static readonly int BurrowState = Animator.StringToHash("Base Layer.Burrow");
     private Renderer[] _entryRenderers;
     private Material[] _normalMaterials;
     private bool[] _normalUpdateWhenOffscreen;
+    private AnimatorCullingMode _normalCulling;
     private Material _entryMaterial;
     private Transform _ground;
     private static readonly int EntryState = Animator.StringToHash("Base Layer.Entry");
@@ -24,14 +36,32 @@ public class MascotAnimationController : MonoBehaviour
 
     public void PlayEntry(Transform ground, Texture2D atlas)
     {
-        if (_animator == null || _animator.runtimeAnimatorController == null ||
-            !_animator.HasState(0, EntryState) || atlas == null) return;
-
-        Shader shader = Resources.Load<Shader>("Mascot/RakuEntry");
-        if (shader == null || !shader.isSupported) return;
-
+        if (!BeginGroundMotion(ground, atlas, EntryState, 0f)) return;
         MascotBubble bubble = ground.GetComponentInChildren<MascotBubble>();
         if (bubble != null) bubble.Hide();
+        if (Effects != null) Effects.Soil();
+    }
+
+    public bool TryBurrow(Transform ground, Texture2D atlas, System.Action hidden)
+    {
+        if (_onHidden != null || _animator == null || !_animator.isActiveAndEnabled) return false;
+        // Membalik Entry yang masih berjalan dari posisi saat ini.
+        float progress = _entryMaterial != null
+            ? Mathf.Clamp01(_animator.GetCurrentAnimatorStateInfo(0).normalizedTime) : 1f;
+        ResetPresentation();
+        if (!BeginGroundMotion(ground, atlas, BurrowState, 1f - progress)) return false;
+        _onHidden = hidden;
+        _exitDeadline = Time.unscaledTime + 3f;
+        _soilPlayed = false;
+        return true;
+    }
+
+    private bool BeginGroundMotion(Transform ground, Texture2D atlas, int state, float start)
+    {
+        if (_animator == null || !_animator.isActiveAndEnabled || _animator.runtimeAnimatorController == null ||
+            !_animator.HasState(0, state) || atlas == null || ground == null) return false;
+        Shader shader = Resources.Load<Shader>("Mascot/RakuEntry");
+        if (shader == null || !shader.isSupported) return false;
 
         _ground = ground;
         _entryMaterial = new Material(shader);
@@ -50,22 +80,53 @@ public class MascotAnimationController : MonoBehaviour
                 skin.updateWhenOffscreen = true;
             }
         }
+        // Saat Raku tertutup tanah, culling dapat menghentikan pembaruan tulang
+        // meski waktu klip terus berjalan. Batasi pengecualian ini ke Entry dan Burrow.
+        _normalCulling = _animator.cullingMode;
+        _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         _animator.applyRootMotion = true;
-        _animator.Play(EntryState, 0, 0f);
+        _animator.Play(state, 0, start);
         _animator.Update(0f);
-        LateUpdate();
+        UpdateGroundPlane();
+        return true;
     }
 
     private void LateUpdate()
     {
-        if (_entryMaterial == null) return;
-        if (_animator.GetCurrentAnimatorStateInfo(0).fullPathHash != EntryState)
+        if (_entryMaterial == null)
         {
-            FinishEntry();
-            if (CurrentState != State.Idle) SetState(CurrentState);
+            PoseAttention();
             return;
         }
+        AnimatorStateInfo info = _animator.GetCurrentAnimatorStateInfo(0);
+        if (_onHidden != null)
+        {
+            if (!_soilPlayed && info.normalizedTime >= 0.36f)
+            {
+                _soilPlayed = true;
+                if (Effects != null) Effects.Soil();
+            }
+            if (info.fullPathHash != BurrowState || info.normalizedTime >= 1f || Time.unscaledTime >= _exitDeadline)
+            {
+                var hidden = _onHidden;
+                _onHidden = null;
+                FinishEntry();
+                hidden();
+                return;
+            }
+        }
+        else if (info.fullPathHash != EntryState)
+        {
+            FinishEntry();
+            // Jangan batalkan jawaban yang sudah antre saat Entry selesai.
+            if (CurrentState != State.Idle) ApplyAnimatorState(CurrentState);
+            return;
+        }
+        UpdateGroundPlane();
+    }
 
+    private void UpdateGroundPlane()
+    {
         Vector3 normal = _ground.up;
         _entryMaterial.SetVector(GroundPlane,
             new Vector4(normal.x, normal.y, normal.z, -Vector3.Dot(normal, _ground.position)));
@@ -84,7 +145,29 @@ public class MascotAnimationController : MonoBehaviour
         }
         Destroy(_entryMaterial);
         _entryMaterial = null;
-        if (_animator != null) _animator.applyRootMotion = false;
+        if (_animator != null)
+        {
+            _animator.applyRootMotion = false;
+            _animator.cullingMode = _normalCulling;
+        }
+    }
+
+    public void ResetPresentation()
+    {
+        StopAllCoroutines();
+        _onHidden = null;
+        _lookAt = null;
+        _attention = 0f;
+        RestorePose();
+        _greeting = null;
+        _talkRoutine = null;
+        FinishEntry();
+        CurrentState = State.Idle;
+        if (_animator == null || !_animator.isActiveAndEnabled ||
+            _animator.runtimeAnimatorController == null) return;
+
+        _animator.Rebind();
+        _animator.Update(0f);
     }
 
     private void OnDestroy()
@@ -94,24 +177,89 @@ public class MascotAnimationController : MonoBehaviour
 
     public void Greet(MascotBubble bubble, string message, float seconds)
     {
-        if (_greeting != null) StopCoroutine(_greeting);
-        if (_entryMaterial == null)
-        {
-            if (bubble != null) bubble.ShowMessage(message);
-            TalkFor(seconds);
-            return;
-        }
+        if (_onHidden != null) return;
+        CancelActions();
         _greeting = StartCoroutine(GreetAfterEntry(bubble, message, seconds));
     }
 
     private IEnumerator GreetAfterEntry(MascotBubble bubble, string message, float seconds)
     {
         while (_entryMaterial != null) yield return null;
-        _greeting = null;
         if (bubble != null) bubble.ShowMessage(message);
-        TalkFor(seconds);
+        if (Effects != null) Effects.Bubble();
+        SetState(State.Wave);
+        yield return new WaitForSeconds(Mathf.Max(2.2f, seconds));
+        CurrentState = State.Idle;
+        _greeting = null;
     }
 
+    private void CancelActions()
+    {
+        if (_greeting != null) StopCoroutine(_greeting);
+        if (_talkRoutine != null) StopCoroutine(_talkRoutine);
+        _greeting = null;
+        _talkRoutine = null;
+    }
+
+    public Vector3 AboveSprout(Vector3 restingPosition)
+    {
+        if (_head == null || _sprout == null) return restingPosition;
+        Vector3 tip = Vector3.LerpUnclamped(_head.position, _sprout.position, 1.32f);
+        float rise = Vector3.Dot(tip - restingPosition, transform.up);
+        return restingPosition + transform.up * Mathf.Max(0f, rise);
+    }
+
+    public bool HandleHeadTap(Camera cam, Vector2 screen)
+    {
+        if (cam == null || _head == null || _sprout == null) return false;
+        Vector3 chin = cam.WorldToScreenPoint(_head.position);
+        Vector3 top = cam.WorldToScreenPoint(_sprout.position);
+        if (chin.z <= 0 || top.z <= 0) return false;
+        Vector2 center = Vector2.Lerp(chin, top, 0.55f);
+        float radius = Mathf.Max(Screen.width * 0.04f, Vector2.Distance(chin, top) * 0.83f);
+        if ((screen - center).sqrMagnitude > radius * radius) return false;
+        // Tetap konsumsi tap saat sibuk agar anchor tidak berpindah.
+        if (!Busy) Greet(null, null, 2.2f);
+        return true;
+    }
+
+    public void LookAtUser(Camera camera)
+    {
+        _lookAt = camera;
+    }
+
+    private void Update() => RestorePose();
+
+    // Pulihkan pose sebelum Animator mengevaluasi frame berikutnya, termasuk
+    // saat culling aktif dan Animator melewatkan pembaruan transform.
+    private void RestorePose()
+    {
+        if (!_posed) return;
+        _head.localRotation = _headBase;
+        _sprout.localRotation = _sproutBase;
+        _posed = false;
+    }
+
+    private void PoseAttention()
+    {
+        if (_head == null || _sprout == null) return;
+        bool listening = CurrentState == State.Listen;
+        bool typing = _lookAt != null && CurrentState == State.Idle;
+        _attention = Mathf.MoveTowards(_attention, listening || typing ? 1f : 0f, Time.deltaTime * 5f);
+        if (_attention <= 0f) return;
+
+        _headBase = _head.localRotation;
+        _sproutBase = _sprout.localRotation;
+        _posed = true;
+        Vector3 local = _lookAt != null ? transform.InverseTransformDirection(_lookAt.transform.position - _head.position) : Vector3.forward;
+        float yaw = Mathf.Clamp(Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg, -22f, 22f);
+        float pitch = Mathf.Clamp(-Mathf.Atan2(local.y, local.magnitude) * Mathf.Rad2Deg, -12f, 10f);
+        float tilt = listening ? 9f + 3f * Mathf.Sin(Time.time * 3f) : 0f;
+        _head.Rotate(transform.up, yaw * _attention, Space.World);
+        _head.Rotate(transform.right, pitch * _attention, Space.World);
+        _head.Rotate(transform.forward, tilt * _attention, Space.World);
+        _sprout.Rotate(transform.forward, Mathf.Sin(Time.time * 8f) * _attention * 10f, Space.World);
+    }
 
     // Durasi satu klip Talk dari paket model, sekitar 3,4 detik.
     private const float TalkClipSeconds = 3.4f;
@@ -119,6 +267,11 @@ public class MascotAnimationController : MonoBehaviour
     public void Bind(Animator animator)
     {
         _animator = animator;
+        foreach (Transform bone in GetComponentsInChildren<Transform>(true))
+        {
+            if (bone.name == "Head") _head = bone;
+            if (bone.name == "Sprout") _sprout = bone;
+        }
         if (_animator != null)
         {
             _animator.applyRootMotion = false;
@@ -128,18 +281,20 @@ public class MascotAnimationController : MonoBehaviour
 
     public void SetState(State state)
     {
+        if (_onHidden != null) return;
+        if (state == State.Listen) CancelActions();
         CurrentState = state;
-        if (_entryMaterial != null)
-        {
-            if (_greeting != null && state == State.Listen)
-            {
-                StopCoroutine(_greeting);
-                _greeting = null;
-            }
-            return;
-        }
+        if (_entryMaterial == null) ApplyAnimatorState(state);
+    }
+
+    private void ApplyAnimatorState(State state)
+    {
         if (_animator == null || _animator.runtimeAnimatorController == null) return;
 
+        _animator.ResetTrigger("Idle");
+        _animator.ResetTrigger("Wave");
+        _animator.ResetTrigger("Talk");
+        _animator.ResetTrigger("Jump");
         switch (state)
         {
             case State.Idle:
@@ -174,20 +329,23 @@ public class MascotAnimationController : MonoBehaviour
 
     // Bicara selama durasi bubble jawaban tampil. Klip Talk diulang
     // kalau jawabannya lebih panjang dari satu klip, lalu balik ke Idle.
-    public void TalkFor(float seconds)
+    public void TalkFor(float seconds, bool celebrate = false, bool earned = false)
     {
-        if (_greeting != null)
-        {
-            StopCoroutine(_greeting);
-            _greeting = null;
-        }
-        if (_talkRoutine != null) StopCoroutine(_talkRoutine);
-        _talkRoutine = StartCoroutine(TalkRoutine(seconds));
+        if (_onHidden != null) return;
+        CancelActions();
+        _talkRoutine = StartCoroutine(TalkRoutine(seconds, celebrate, earned));
     }
 
-    private IEnumerator TalkRoutine(float seconds)
+    private IEnumerator TalkRoutine(float seconds, bool celebrate, bool earned)
     {
         while (_entryMaterial != null) yield return null;
+        if (celebrate)
+        {
+            SetState(State.Jump);
+            if (Effects != null) Effects.Success(earned);
+            yield return new WaitForSeconds(1.6f);
+        }
+        else if (Effects != null) Effects.Bubble();
         float remaining = Mathf.Max(0.1f, seconds);
         while (remaining > 0f)
         {

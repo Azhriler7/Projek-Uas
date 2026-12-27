@@ -10,6 +10,13 @@ public class VuforiaMascotAnchor : MonoBehaviour
 
     public void PlaceMascotAtStage()
     {
+        var controller = FindObjectOfType<WasteScanController>();
+        if (controller != null)
+        {
+            if (groundPlaneStage != null) controller.OnContentPlaced(groundPlaneStage.gameObject);
+            return;
+        }
+
         if (groundPlaneStage == null || mascotPrefab == null) return;
 
         // Satu Raku bersama untuk semua jalur spawn. Tap Ground Plane
