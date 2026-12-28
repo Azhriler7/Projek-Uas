@@ -535,28 +535,34 @@ public class WasteScanController : MonoBehaviour
                 yield break;
             }
 
-            string body = RakuGemini.BuildBody(RakuWasteGuide.ScanInstruction, "Pilih ID sampah.", jpeg, maxOutputTokens);
-            string id = null;
-            yield return RakuGemini.Generate(key, modelName, body, requestTimeoutSeconds, text => id = text);
+            string body = RakuGemini.BuildBody(RakuWasteGuide.ScanInstruction,
+                "Apa benda utama pada foto ini dan bagaimana cara memilahnya?", jpeg, maxOutputTokens);
+            RakuGemini.Result result = null;
+            yield return RakuGemini.Generate(key, modelName, body, requestTimeoutSeconds, reply => result = reply);
             if (requestId != _activeRequestId) yield break;
-
-            var item = RakuWasteGuide.FromScan(id);
-            if (string.IsNullOrEmpty(id))
-            {
-                ShowScanResult("Scan belum tersedia. Buka Chat dan ketik nama barangnya, ya.", RakuGemini.LocalStatus);
-            }
-            else if (item == null)
-                ShowScanResult("Aku belum yakin. Dekatkan satu barang lalu coba lagi.", "Coba lagi");
-            else
-            {
-                bool earned = TryAwardScanPointsOnce();
-                ShowScanResult(item.Answer, "Mode Scan", true, earned);
-            }
+            HandleScanReply(result);
         }
         finally
         {
             FinishScan(requestId);
         }
+    }
+
+    private void HandleScanReply(RakuGemini.Result result)
+    {
+        if (result == null || !result.Success)
+        {
+            ShowScanResult(result?.Error ?? RakuGemini.InvalidReply, "Scan gagal");
+            return;
+        }
+
+        if (string.Equals(result.Text.Trim(' ', '.', '"'), "UNKNOWN", System.StringComparison.OrdinalIgnoreCase))
+        {
+            ShowScanResult("Gemini belum bisa mengenali benda di foto. Posisikan satu barang di tengah dan coba lagi.", "Coba lagi");
+            return;
+        }
+
+        ShowScanResult(result.Text, "Mode Scan", true, TryAwardScanPointsOnce());
     }
 
     // PointsGuard

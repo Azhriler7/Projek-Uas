@@ -123,7 +123,8 @@ public class GeminiRagChatController : MonoBehaviour
         MascotAnimationController animator = GetActiveAnimator();
         if (animator != null) animator.SetState(MascotAnimationController.State.Listen);
 
-        inputField.text = string.Empty;
+        // Biarkan pertanyaan tetap bisa dikirim setelah kunci atau jaringan diperbaiki.
+        if (RakuGemini.CheckAccess(ApiKey) == null) inputField.text = string.Empty;
         StartCoroutine(SendGeminiRequestRoutine(prompt));
     }
 
@@ -141,30 +142,31 @@ public class GeminiRagChatController : MonoBehaviour
         SetInputEnabled(false);
         try
         {
-            var rules = RakuWasteGuide.Retrieve(prompt, _previousItem);
-            string answer = RakuWasteGuide.LocalAnswer(prompt, rules);
-            string status = RakuGemini.LocalStatus;
-            _previousItem = rules.Count == 1 && rules[0].Id != null ? rules[0] : null;
-
-            // Pertahankan petunjuk khusus dan B3 secara utuh, termasuk saat ada koneksi.
             string key = ApiKey;
-            if (RakuGemini.Available(key) && RakuWasteGuide.CanParaphrase(rules))
+            string problem = RakuGemini.CheckAccess(key);
+            if (problem != null)
             {
-                ShowReply("Raku sedang berpikir...", "Memproses...");
-                string body = RakuGemini.BuildBody(RakuGemini.ChatInstruction(rules[0].Answer), prompt, null, maxOutputTokens);
-                string reply = null;
-                yield return RakuGemini.Generate(key, modelName, body, requestTimeoutSeconds, text => reply = text);
-                string clean = MascotBubble.SanitizePlainText(reply);
-                if (RakuWasteGuide.MatchesCategory(clean, rules[0]))
-                {
-                    answer = clean;
-                    status = "Chat Raku";
-                }
+                ShowReply(problem, "Gemini tidak tersedia");
+                yield break;
             }
 
+            var rules = RakuWasteGuide.Retrieve(prompt, _previousItem);
+            string instruction = RakuGemini.ChatInstruction(RakuWasteGuide.Context(rules));
+            string body = RakuGemini.BuildBody(instruction, prompt, null, maxOutputTokens);
+            ShowReply("Raku sedang berpikir...", "Memproses...");
+            RakuGemini.Result result = null;
+            yield return RakuGemini.Generate(key, modelName, body, requestTimeoutSeconds, reply => result = reply);
+
             if (wasteScanController != null && !wasteScanController.ChatMascotVisible) yield break;
+            if (result == null || !result.Success)
+            {
+                ShowReply(result?.Error ?? RakuGemini.InvalidReply, "Gemini tidak tersedia");
+                yield break;
+            }
+
+            _previousItem = rules.Count == 1 && rules[0].Id != null ? rules[0] : null;
             bool earned = rules.Count > 0 && TryAwardPointsOnce();
-            ShowReply(answer, status, earned);
+            ShowReply(result.Text, "Chat Raku", earned);
         }
         finally
         {
