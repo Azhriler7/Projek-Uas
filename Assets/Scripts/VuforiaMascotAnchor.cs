@@ -42,6 +42,7 @@ public class VuforiaMascotAnchor : MonoBehaviour
         ActiveMascot = instance.GetComponentInChildren<MascotBubble>();
         ActiveAnimator = MascotModelAttacher.Attach(instance);
 
+        ActiveAnimator?.FollowCamera(cam);
         const string greeting = "Halo! Aku Raku. Mau buang sampah apa?";
         if (ActiveAnimator != null)
             ActiveAnimator.Greet(ActiveMascot, greeting, 2.2f);

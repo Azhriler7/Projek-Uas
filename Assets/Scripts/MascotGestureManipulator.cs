@@ -9,33 +9,16 @@ public class MascotGestureManipulator : MonoBehaviour
     [SerializeField] private Transform targetMascot;
     [SerializeField] private Behaviour idleTurnBehaviour;
 
-    [Header("Drag, Rotate & Scale")]
+    [Header("Drag")]
     [SerializeField] private float dragSensitivity = 0.0005f;
-    [SerializeField] private float rotateSpeedDegPerPx = 0.30f;
-    [SerializeField] private float minScale = 0.25f;
-    [SerializeField] private float maxScale = 2.5f;
-    [SerializeField] private float pinchScaleSensitivity = 0.0035f;
     [SerializeField] private bool ignoreWhenPointerOverUi = true;
 
     private readonly List<RaycastResult> _uiHits = new List<RaycastResult>();
-    private Vector3 _baseScale = Vector3.one;
-    private float _scaleFactor = 1f;
     private bool _isDragging;
-    private bool _isRotating;
-    private bool _isPinching;
     private Vector2 _prevPos0;
-    private float _prevPinchDist;
-    private float _prevPinchAngle;
     private float _resumeIdleTimer;
 
     // Lifecycle
-    private void Awake()
-    {
-        ResolveTargets();
-        _baseScale = targetMascot != null ? targetMascot.localScale : Vector3.one;
-        _scaleFactor = 1f;
-    }
-
     private void OnEnable()
     {
         ResolveTargets();
@@ -69,57 +52,26 @@ public class MascotGestureManipulator : MonoBehaviour
         var touch = Touchscreen.current;
         if (touch == null) return false;
 
+        // Ukuran AR tetap. Jangan ubah posisi atau orientasi saat mencubit layar.
         var t0 = touch.touches[0];
-        var t1 = touch.touches[1];
-        bool p0 = t0.press.isPressed;
-        bool p1 = t1.press.isPressed;
-
-        if (!p0)
+        for (int i = 1; i < touch.touches.Count; i++)
+        {
+            if (!touch.touches[i].press.isPressed) continue;
+            _isDragging = false;
+            return true;
+        }
+        if (!t0.press.isPressed)
         {
             _isDragging = false;
-            _isPinching = false;
             return false;
         }
-
         Vector2 pos0 = t0.position.ReadValue();
         if (ignoreWhenPointerOverUi && IsPointerOverUi(pos0))
         {
             _isDragging = false;
-            _isPinching = false;
-            return false;
-        }
-
-        // 2 jari: Pinch Scale + Twist Rotate
-        if (p1)
-        {
-            Vector2 pos1 = t1.position.ReadValue();
-            float dist = Vector2.Distance(pos0, pos1);
-            float angle = Mathf.Atan2(pos1.y - pos0.y, pos1.x - pos0.x) * Mathf.Rad2Deg;
-
-            if (!_isPinching)
-            {
-                _isPinching = true;
-                _isDragging = false;
-                _prevPinchDist = Mathf.Max(1f, dist);
-                _prevPinchAngle = angle;
-                PauseIdleTurn();
-            }
-            else
-            {
-                float deltaDist = dist - _prevPinchDist;
-                float deltaAngle = Mathf.DeltaAngle(_prevPinchAngle, angle);
-                _prevPinchDist = dist;
-                _prevPinchAngle = angle;
-
-                ApplyScaleDelta(deltaDist * pinchScaleSensitivity);
-                targetMascot.Rotate(Vector3.up, -deltaAngle, Space.World);
-                PauseIdleTurn();
-            }
             return true;
         }
 
-        // 1 jari: Geser (Drag)
-        _isPinching = false;
         if (!_isDragging)
         {
             _isDragging = true;
@@ -163,33 +115,6 @@ public class MascotGestureManipulator : MonoBehaviour
         {
             _isDragging = false;
         }
-
-        // Klik kanan: Putar
-        if (mouse.rightButton.wasPressedThisFrame && !overUi)
-        {
-            _isRotating = true;
-            _prevPos0 = pos;
-            PauseIdleTurn();
-        }
-        else if (mouse.rightButton.isPressed && _isRotating)
-        {
-            float dx = pos.x - _prevPos0.x;
-            _prevPos0 = pos;
-            targetMascot.Rotate(Vector3.up, -dx * rotateSpeedDegPerPx, Space.World);
-            PauseIdleTurn();
-        }
-        else if (!mouse.rightButton.isPressed)
-        {
-            _isRotating = false;
-        }
-
-        // Scroll: Scale
-        float scroll = mouse.scroll.ReadValue().y;
-        if (Mathf.Abs(scroll) > 0.01f && !overUi)
-        {
-            ApplyScaleDelta(scroll * 0.001f);
-            PauseIdleTurn();
-        }
     }
 
     // TransformHelpers
@@ -204,20 +129,10 @@ public class MascotGestureManipulator : MonoBehaviour
         transform.position += move;
     }
 
-    private void ApplyScaleDelta(float delta)
-    {
-        _scaleFactor = Mathf.Clamp(_scaleFactor + delta, minScale, maxScale);
-        targetMascot.localScale = _baseScale * _scaleFactor;
-    }
-
     public void ResetTransform()
     {
-        _scaleFactor = 1f;
-        if (targetMascot != null)
-        {
-            targetMascot.localScale = _baseScale;
-            targetMascot.localRotation = Quaternion.identity;
-        }
+        _isDragging = false;
+        if (targetMascot != null) targetMascot.localRotation = Quaternion.identity;
     }
 
     private void PauseIdleTurn()

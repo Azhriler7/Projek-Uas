@@ -39,6 +39,7 @@ public class CameraFallbackSpawner : MonoBehaviour
         CurrentBubble = _current.GetComponentInChildren<MascotBubble>();
         CurrentAnimator = MascotModelAttacher.Attach(_current);
 
+        CurrentAnimator?.FollowCamera(arCamera);
         const string greeting = "Halo! Aku Raku. Mau tanya apa?";
         if (CurrentAnimator != null)
             CurrentAnimator.Greet(CurrentBubble, greeting, 1.8f);

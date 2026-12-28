@@ -26,7 +26,6 @@ public class WasteScanController : MonoBehaviour
     [SerializeField] private float arRakuScaleMultiplier = 2.2f;
 
     [Header("Bubble Follow Head (Mode Chat)")]
-    [SerializeField] private float headHeightFactor = 0.78f;
     [SerializeField] private Vector2 chatBubbleFollowOffset = new Vector2(0f, 18f);
 
     [Header("Chat & Scan")]
@@ -177,7 +176,7 @@ public class WasteScanController : MonoBehaviour
 
     public void FocusInput(bool focus)
     {
-        if (ActiveMascotAnim != null) ActiveMascotAnim.LookAtUser(focus && ChatMascotVisible ? arCamera : null);
+        if (ActiveMascotAnim != null) ActiveMascotAnim.SetTyping(focus && ChatMascotVisible);
     }
 
     private void LateUpdate()
@@ -219,11 +218,10 @@ public class WasteScanController : MonoBehaviour
         Camera cam = arCamera != null ? arCamera : FindVuforiaCamera();
         if (cam == null) return;
 
-        float height = MascotModelAttacher.TargetHeightMeters * arRakuScaleMultiplier;
-        Vector3 headWorldPos = _placeholder.position + _placeholder.up *
-            Mathf.Max(height, _placeholder.TransformVector(Vector3.up * headHeightFactor).magnitude);
-        if (ActiveMascotAnim != null) headWorldPos = ActiveMascotAnim.AboveSprout(headWorldPos);
-        Vector3 screenPos = cam.WorldToScreenPoint(headWorldPos);
+        Vector3 fallback = _placeholder.TransformPoint(Vector3.up *
+            (MascotModelAttacher.TargetHeightMeters * arRakuScaleMultiplier));
+        Vector3 screenPos = ActiveMascotAnim != null
+            ? ActiveMascotAnim.BubbleScreenPoint(cam, fallback) : cam.WorldToScreenPoint(fallback);
         if (screenPos.z <= 0.05f) return;
 
         RectTransform parentRect = bubblePanelRect.parent as RectTransform;
@@ -235,7 +233,7 @@ public class WasteScanController : MonoBehaviour
         float halfW = parentRect.rect.width * 0.5f - (bubblePanelRect.rect.width * 0.5f + 24f);
         float halfBubbleH = bubblePanelRect.rect.height * 0.5f;
         float minY = -parentRect.rect.height * 0.5f + 328f + halfBubbleH;
-        float maxY = parentRect.rect.height * 0.5f - 320f - halfBubbleH;
+        float maxY = parentRect.rect.height * 0.5f - 184f - halfBubbleH;
 
         float clampedX = Mathf.Clamp(localPoint.x + chatBubbleFollowOffset.x, -Mathf.Max(0f, halfW), Mathf.Max(0f, halfW));
         float clampedY = Mathf.Clamp(localPoint.y + halfBubbleH + chatBubbleFollowOffset.y, minY, maxY);
@@ -301,6 +299,7 @@ public class WasteScanController : MonoBehaviour
 
         if (_isArMascotSpawned)
         {
+        if (!firstPlacement) _activeMascotAnim?.FollowCamera(arCamera);
             _hiding = true;
             if (mascotBubble != null) mascotBubble.Hide();
             SetControlsInteractable(false);
@@ -387,6 +386,7 @@ public class WasteScanController : MonoBehaviour
         if (spawnToggleButton != null) spawnToggleButton.gameObject.SetActive(!isScan);
         if (scanButton != null) scanButton.gameObject.SetActive(isScan);
         if (chatController != null) chatController.SetInputEnabled(!isScan && !_isScanning);
+        bool returningToChat = state != _currentState && state == ScanModeState.ChatIdle;
 
         if (isScan)
         {
@@ -445,6 +445,8 @@ public class WasteScanController : MonoBehaviour
             }
         }
 
+                if (_activeMascotAnim != null && (!_playedEntry || returningToChat))
+                    _activeMascotAnim.FollowCamera(arCamera);
         if (hudController != null)
             hudController.SetStatus(isScan ? (_offerChat ? RakuGemini.LocalStatus : "Mode Scan")
                 : "Raku siap membantu");

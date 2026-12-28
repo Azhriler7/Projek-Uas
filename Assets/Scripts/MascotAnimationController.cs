@@ -5,6 +5,7 @@ using UnityEngine;
 // Klip yang tersedia dari paket model: Idle, Wave, Talk, Walk, Run, Jump.
 // Animator Controller-nya dibuat oleh MascotControllerBuilder di editor,
 // supaya file controller hasil Unity 6 tidak perlu dipush ke repo 2022.
+[DefaultExecutionOrder(-50)]
 public class MascotAnimationController : MonoBehaviour
 {
     public enum State { Idle, Listen, Talk, Wave, Walk, Run, Jump }
@@ -18,7 +19,8 @@ public class MascotAnimationController : MonoBehaviour
     private Quaternion _headBase, _sproutBase;
     private float _attention;
     private bool _posed;
-    private Camera _lookAt;
+    private bool _typing;
+    private RakuCameraFollow _follow;
     private System.Action _onHidden;
     private float _exitDeadline;
     private bool _soilPlayed;
@@ -135,6 +137,7 @@ public class MascotAnimationController : MonoBehaviour
         AnimatorStateInfo info = _animator.GetCurrentAnimatorStateInfo(0);
         if (_onHidden != null)
         {
+            _follow?.ApplyHeading();
             if (!_soilPlayed && info.normalizedTime >= 0.36f)
             {
                 _soilPlayed = true;
@@ -197,7 +200,8 @@ public class MascotAnimationController : MonoBehaviour
     {
         StopAllCoroutines();
         _onHidden = null;
-        _lookAt = null;
+        _typing = false;
+        _follow?.Follow(null);
         _attention = 0f;
         RestorePose();
         _greeting = null;
@@ -213,6 +217,7 @@ public class MascotAnimationController : MonoBehaviour
 
     private void OnDisable()
     {
+        RestorePose();
         // Misalnya tab beranda ditutup ketika Entry masih menunggu render.
         if (_entryMaterial != null && _onHidden == null) ResetPresentation();
     }
@@ -248,13 +253,10 @@ public class MascotAnimationController : MonoBehaviour
         _talkRoutine = null;
     }
 
-    public Vector3 AboveSprout(Vector3 restingPosition)
-    {
-        if (_head == null || _sprout == null) return restingPosition;
-        Vector3 tip = Vector3.LerpUnclamped(_head.position, _sprout.position, 1.32f);
-        float rise = Vector3.Dot(tip - restingPosition, transform.up);
-        return restingPosition + transform.up * Mathf.Max(0f, rise);
-    }
+    public void FollowCamera(Camera camera) => _follow?.Follow(camera);
+
+    public Vector3 BubbleScreenPoint(Camera camera, Vector3 fallback) =>
+        _follow != null ? _follow.BubbleScreenPoint(camera) : camera.WorldToScreenPoint(fallback);
 
     public bool HandleHeadTap(Camera cam, Vector2 screen)
     {
@@ -270,10 +272,7 @@ public class MascotAnimationController : MonoBehaviour
         return true;
     }
 
-    public void LookAtUser(Camera camera)
-    {
-        _lookAt = camera;
-    }
+    public void SetTyping(bool typing) => _typing = typing;
 
     private void Update() => RestorePose();
 
@@ -281,6 +280,7 @@ public class MascotAnimationController : MonoBehaviour
     // saat culling aktif dan Animator melewatkan pembaruan transform.
     private void RestorePose()
     {
+        _follow?.Restore();
         if (!_posed) return;
         _head.localRotation = _headBase;
         _sprout.localRotation = _sproutBase;
@@ -291,21 +291,18 @@ public class MascotAnimationController : MonoBehaviour
     {
         if (_head == null || _sprout == null) return;
         bool listening = CurrentState == State.Listen;
-        bool typing = _lookAt != null && CurrentState == State.Idle;
+        bool typing = _typing && CurrentState == State.Idle;
         _attention = Mathf.MoveTowards(_attention, listening || typing ? 1f : 0f, Time.deltaTime * 5f);
-        if (_attention <= 0f) return;
+        if (_attention <= 0f && (_follow == null || !_follow.Active)) return;
 
         _headBase = _head.localRotation;
         _sproutBase = _sprout.localRotation;
         _posed = true;
-        Vector3 local = _lookAt != null ? transform.InverseTransformDirection(_lookAt.transform.position - _head.position) : Vector3.forward;
-        float yaw = Mathf.Clamp(Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg, -22f, 22f);
-        float pitch = Mathf.Clamp(-Mathf.Atan2(local.y, local.magnitude) * Mathf.Rad2Deg, -12f, 10f);
-        float tilt = listening ? 9f + 3f * Mathf.Sin(Time.time * 3f) : 0f;
-        _head.Rotate(transform.up, yaw * _attention, Space.World);
-        _head.Rotate(transform.right, pitch * _attention, Space.World);
-        _head.Rotate(transform.forward, tilt * _attention, Space.World);
-        _sprout.Rotate(transform.forward, Mathf.Sin(Time.time * 8f) * _attention * 10f, Space.World);
+        _follow?.Apply(CurrentState != State.Jump && CurrentState != State.Walk && CurrentState != State.Run);
+        if (_attention <= 0f) return;
+        float tilt = listening ? 7f + 2f * Mathf.Sin(Time.time * 3f) : 0f;
+        _head.Rotate(Vector3.forward, tilt * _attention, Space.Self);
+        _sprout.Rotate(Vector3.forward, Mathf.Sin(Time.time * 8f) * _attention * 10f, Space.Self);
     }
 
     // Durasi satu klip Talk dari paket model, sekitar 3,4 detik.
@@ -319,6 +316,8 @@ public class MascotAnimationController : MonoBehaviour
             if (bone.name == "Head") _head = bone;
             if (bone.name == "Sprout") _sprout = bone;
         }
+        if (_head != null && _sprout != null)
+            _follow = new RakuCameraFollow(transform, _head, _sprout);
         if (_animator != null)
         {
             _animator.applyRootMotion = false;
