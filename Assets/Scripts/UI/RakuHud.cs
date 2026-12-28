@@ -5,7 +5,7 @@ using UnityEngine.UI;
 using Symbol = RakuHudIcon.Symbol;
 
 // Menggunakan kontrol dan referensi scene yang sudah ada, hanya selama runtime.
-internal sealed class RakuHud
+internal sealed partial class RakuHud
 {
     private static readonly Color Forest = new Color32(30, 83, 59, 255);
     private static readonly Color Ink = new Color32(28, 64, 47, 255);
@@ -17,11 +17,12 @@ internal sealed class RakuHud
     private readonly Sprite _pill;
     private readonly TMP_FontAsset _font;
 
-    public RakuHud(RectTransform safe, Button track, Button spawn, Button capture, Action<bool> select, RakuFeedback effects)
+    public RakuHud(RectTransform safe, Button track, Button spawn, Button capture, Action<bool> select, RakuFeedback effects, Action keyChanged)
     {
         _pill = track.image.sprite;
         _font = track.GetComponentInChildren<TMP_Text>(true).font;
-        StyleHeader(safe.Find("TopBar"));
+        Transform top = safe.Find("TopBar");
+        StyleHeader(top);
         StyleComposer(safe.Find("BottomChatPanel"));
         if (effects != null)
         {
@@ -41,8 +42,16 @@ internal sealed class RakuHud
 
         track.enabled = false;
         foreach (Transform child in track.transform) child.gameObject.SetActive(false);
-        Position((RectTransform)track.transform, 0.5f, 1, 0, -150, 524, 116);
-        Paint(track.image, Cream, 116);
+        // Pakai ruang status di baris yang sama dengan poin dan suara.
+        Transform status = top.Find("StatusPill");
+        status.gameObject.SetActive(false);
+        track.transform.SetParent(top, false);
+        track.transform.SetSiblingIndex(status.GetSiblingIndex());
+        var layout = track.GetComponent<LayoutElement>() ?? track.gameObject.AddComponent<LayoutElement>();
+        layout.flexibleWidth = 1;
+        layout.preferredWidth = 456;
+        layout.preferredHeight = 104;
+        Paint(track.image, Cream, 104);
         _chat = Tab(track.transform, "Chat", false, select);
         _scan = Tab(track.transform, "Scan", true, select);
 
@@ -65,7 +74,8 @@ internal sealed class RakuHud
         frame.anchorMin = new Vector2(0.12f, 0);
         frame.anchorMax = new Vector2(0.88f, 1);
         frame.offsetMin = new Vector2(0, 610);
-        frame.offsetMax = new Vector2(0, -320);
+        frame.offsetMax = new Vector2(0, -176);
+        CreateSettings(safe, top, keyChanged);
     }
 
     private void StyleHeader(Transform top)
@@ -83,15 +93,12 @@ internal sealed class RakuHud
         Icon(back.transform, Symbol.Back, 46, 0, Ink);
 
         Transform points = top.Find("PointsPill");
-        points.GetComponent<LayoutElement>().preferredWidth = 202;
+        points.GetComponent<LayoutElement>().preferredWidth = 184;
         Paint(points.GetComponent<Image>(), Mint, 104);
-        Icon(points, Symbol.Leaf, 50, -52, Forest);
+        Icon(points, Symbol.Leaf, 48, -48, Forest);
         var tally = points.GetComponentInChildren<TMP_Text>();
         TextStyle(tally, 38, Ink);
-        Stretch(tally.rectTransform, 70, 14);
-        Transform status = top.Find("StatusPill");
-        Paint(status.GetComponent<Image>(), Forest, 104);
-        TextStyle(status.GetComponentInChildren<TMP_Text>(), 34, Cream);
+        Stretch(tally.rectTransform, 66, 10);
     }
 
     private static void StyleComposer(Transform composer)
@@ -120,8 +127,12 @@ internal sealed class RakuHud
 
     private Button Tab(Transform parent, string name, bool scan, Action<bool> select)
     {
-        Image face = Panel(name, parent, Forest, 100);
-        Position(face.rectTransform, 0.5f, 0.5f, scan ? 128 : -128, 0, 252, 100);
+        Image face = Panel(name, parent, Forest, 88);
+        RectTransform rect = face.rectTransform;
+        rect.anchorMin = new Vector2(scan ? 0.5f : 0f, 0f);
+        rect.anchorMax = new Vector2(scan ? 1f : 0.5f, 1f);
+        rect.offsetMin = new Vector2(scan ? 3f : 8f, 8f);
+        rect.offsetMax = new Vector2(scan ? -8f : -3f, -8f);
         face.raycastTarget = true;
         var button = face.gameObject.AddComponent<Button>();
         button.targetGraphic = face;
@@ -132,13 +143,13 @@ internal sealed class RakuHud
         return button;
     }
 
-    public void Refresh(bool scanning, bool spawned, bool offerChat)
+    public void Refresh(bool scanning, bool spawned, bool needsKey)
     {
         Select(_chat, !scanning);
         Select(_scan, scanning);
         _hint.SetActive(!scanning && !spawned);
-        _frame.gameObject.SetActive(scanning && !offerChat);
-        _action.symbol = offerChat ? Symbol.Chat : Symbol.Camera;
+        _frame.gameObject.SetActive(scanning && !needsKey);
+        _action.symbol = needsKey ? Symbol.Settings : Symbol.Camera;
         _action.SetVerticesDirty();
     }
 
@@ -146,6 +157,7 @@ internal sealed class RakuHud
     {
         _chat.interactable = enabled;
         _scan.interactable = enabled;
+        _settingsButton.interactable = enabled;
     }
 
     private static void Select(Button tab, bool active)

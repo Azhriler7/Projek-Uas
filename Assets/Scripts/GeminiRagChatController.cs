@@ -114,7 +114,7 @@ public class GeminiRagChatController : MonoBehaviour
     public void OnSendClicked()
     {
         if (_isRequestInFlight || inputField == null) return;
-        if (wasteScanController != null && !wasteScanController.ChatEnabled) return;
+        if (wasteScanController != null && (!wasteScanController.ChatEnabled || wasteScanController.SettingsOpen)) return;
 
         string prompt = inputField.text != null ? inputField.text.Trim() : string.Empty;
         if (string.IsNullOrEmpty(prompt)) return;

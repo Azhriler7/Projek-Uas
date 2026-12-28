@@ -12,11 +12,26 @@ public static class RakuGemini
     public const string LocalStatus = "Panduan lokal";
     private static float _retryAfter;
 
+    public const string MissingKey = "API key belum dipasang. Buka Pengaturan untuk memasukkan API key Gemini.";
+    public const string Offline = "Tidak ada koneksi internet. Periksa jaringan lalu coba lagi.";
+    internal static void SetUserKey(string key)
+    {
+        RakuKeyStore.Set(key);
+        _retryAfter = 0f;
+    }
+
     public static string ResolveKey(string configured)
     {
+        if (RakuKeyStore.Current.Length > 0) return RakuKeyStore.Current;
         string key = string.IsNullOrWhiteSpace(configured)
             ? Environment.GetEnvironmentVariable("GEMINI_API_KEY") : configured;
         return (key ?? "").Trim();
+    }
+
+    public static string CheckAccess(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return MissingKey;
+        return Application.internetReachability == NetworkReachability.NotReachable ? Offline : null;
     }
 
     public static bool Available(string key) =>

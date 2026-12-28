@@ -5,7 +5,7 @@ using UnityEngine.UI;
 [RequireComponent(typeof(CanvasRenderer))]
 public sealed class RakuHudIcon : MaskableGraphic
 {
-    public enum Symbol { Back, Leaf, Camera, Chat, Frame, Sound, Muted }
+    public enum Symbol { Back, Leaf, Camera, Chat, Frame, Sound, Muted, Settings, Close }
     public Symbol symbol;
     private Vector2 _origin;
     private float _unit;
@@ -68,6 +68,26 @@ public sealed class RakuHudIcon : MaskableGraphic
                     Line(mesh, 32, 30, 43, 18);
                 }
                 break;
+            case Symbol.Close:
+                Line(mesh, 10, 10, 38, 38);
+                Line(mesh, 10, 38, 38, 10);
+                break;
+            case Symbol.Settings:
+                Arc(mesh, 24, 24, 7, 0, 360, 3.5f);
+                for (int i = 0; i < 8; i++)
+                {
+                    float angle = i * 45f;
+                    Arc(mesh, 24, 24, 16, angle + 12, angle + 33, 3.5f);
+                    Arc(mesh, 24, 24, 21, angle - 8, angle + 8, 3.5f);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        float a = (angle + 12 * side) * Mathf.Deg2Rad;
+                        float b = (angle + 8 * side) * Mathf.Deg2Rad;
+                        Line(mesh, 24 + 16 * Mathf.Cos(a), 24 + 16 * Mathf.Sin(a),
+                            24 + 21 * Mathf.Cos(b), 24 + 21 * Mathf.Sin(b), 3.5f);
+                    }
+                }
+                break;
             case Symbol.Frame:
                 for (int i = 0; i < 4; i++)
                 {
@@ -82,9 +102,10 @@ public sealed class RakuHudIcon : MaskableGraphic
     private void Arc(VertexHelper mesh, float cx, float cy, float radius, float from, float to, float width)
     {
         float x = 0, y = 0;
-        for (int i = 0; i <= 24; i++)
+        int steps = Mathf.Max(2, Mathf.CeilToInt(Mathf.Abs(to - from) / 15f));
+        for (int i = 0; i <= steps; i++)
         {
-            float a = Mathf.Lerp(from, to, i / 24f) * Mathf.Deg2Rad;
+            float a = Mathf.Lerp(from, to, i / (float)steps) * Mathf.Deg2Rad;
             float nx = cx + radius * Mathf.Cos(a), ny = cy + radius * Mathf.Sin(a);
             if (i > 0) Line(mesh, x, y, nx, ny, width);
             x = nx;

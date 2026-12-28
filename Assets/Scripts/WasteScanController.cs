@@ -83,7 +83,7 @@ public class WasteScanController : MonoBehaviour
     private Coroutine _activeScanCoroutine;
     private bool _isScanning;
     private bool _scanAwarded;
-    private bool _offerChat;
+    private bool _needsKey;
     private TMP_Text _scanLabel;
     private int _activeRequestId;
     private bool _listenersBound;
@@ -91,8 +91,9 @@ public class WasteScanController : MonoBehaviour
     private bool _isArMascotSpawned;
     public bool InChat => _currentState == ScanModeState.ChatIdle;
     public bool ChatMascotVisible => InChat && _isArMascotSpawned && !_hiding;
+    internal bool SettingsOpen => _hud != null && _hud.SettingsOpen;
     public bool ChatEnabled => InChat && !_hiding;
-    public bool CanPlaceOnGround => ChatEnabled && !_isScanning && arMascotRoot != null;
+    public bool CanPlaceOnGround => ChatEnabled && !SettingsOpen && !_isScanning && arMascotRoot != null;
 
     private MascotAnimationController _activeMascotAnim;
     public MascotAnimationController ActiveMascotAnim =>
@@ -124,7 +125,7 @@ public class WasteScanController : MonoBehaviour
         if (scanButton != null) _scanLabel = scanButton.GetComponentInChildren<TMP_Text>(true);
         if (_safeAreaRoot != null && modeSwitchButton != null && spawnToggleButton != null && scanButton != null)
         {
-            _hud = new RakuHud(_safeAreaRoot, modeSwitchButton, spawnToggleButton, scanButton, SelectTab, _effects);
+            _hud = new RakuHud(_safeAreaRoot, modeSwitchButton, spawnToggleButton, scanButton, SelectTab, _effects, RefreshAfterKeyChange);
         }
     }
 
@@ -139,6 +140,7 @@ public class WasteScanController : MonoBehaviour
 
     private void OnDisable()
     {
+        _hud?.CloseSettings();
         if (_hiding) CompleteHide();
         _performance?.Restore();
         _performance = null;
@@ -157,6 +159,12 @@ public class WasteScanController : MonoBehaviour
     private void Update()
     {
         UpdateSafeArea();
+        if (SettingsOpen)
+        {
+            if (UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+                _hud.CloseSettings();
+            return;
+        }
         if (!ChatMascotVisible || ActiveMascotAnim == null || ActiveMascotAnim.Busy ||
             (chatController != null && chatController.IsEngaged))
         {
@@ -276,7 +284,7 @@ public class WasteScanController : MonoBehaviour
         if (mascotSlotObject != null) mascotSlotObject.SetActive(false);
         if (mascotBubble != null) mascotBubble.Hide();
         RefreshSpawnLabel();
-        _hud?.Refresh(false, _isArMascotSpawned, _offerChat);
+        _hud?.Refresh(false, _isArMascotSpawned, _needsKey);
     }
 
     public void OnContentPlaced(GameObject placedContent)
@@ -291,15 +299,15 @@ public class WasteScanController : MonoBehaviour
         bool firstPlacement = !_isArMascotSpawned;
         _isArMascotSpawned = true;
         ApplyModeState(ScanModeState.ChatIdle, firstPlacement);
+        if (!firstPlacement) _activeMascotAnim?.FollowCamera(arCamera);
     }
 
     public void OnSpawnToggleClicked()
     {
-        if (!ChatEnabled) return;
+        if (!ChatEnabled || SettingsOpen) return;
 
         if (_isArMascotSpawned)
         {
-        if (!firstPlacement) _activeMascotAnim?.FollowCamera(arCamera);
             _hiding = true;
             if (mascotBubble != null) mascotBubble.Hide();
             SetControlsInteractable(false);
@@ -369,7 +377,7 @@ public class WasteScanController : MonoBehaviour
     // ModeState
     public void ToggleMode()
     {
-        if (_isScanning || _hiding) return;
+        if (_isScanning || _hiding || SettingsOpen) return;
         ScanModeState next = _currentState == ScanModeState.ChatIdle ? ScanModeState.ScanFraming : ScanModeState.ChatIdle;
         ApplyModeState(next, true);
     }
@@ -378,6 +386,7 @@ public class WasteScanController : MonoBehaviour
     {
         if (_hiding) return;
         _idleSeconds = 0f;
+        bool returningToChat = state != _currentState && state == ScanModeState.ChatIdle;
         if (state != _currentState) _activeMascotAnim?.ResetPresentation();
         _currentState = state;
         bool isScan = _currentState == ScanModeState.ScanFraming;
@@ -386,7 +395,6 @@ public class WasteScanController : MonoBehaviour
         if (spawnToggleButton != null) spawnToggleButton.gameObject.SetActive(!isScan);
         if (scanButton != null) scanButton.gameObject.SetActive(isScan);
         if (chatController != null) chatController.SetInputEnabled(!isScan && !_isScanning);
-        bool returningToChat = state != _currentState && state == ScanModeState.ChatIdle;
 
         if (isScan)
         {
@@ -412,10 +420,13 @@ public class WasteScanController : MonoBehaviour
                 bubblePanelRect.anchoredPosition = new Vector2(scanBubblePos.x, 395f);
                 bubblePanelRect.sizeDelta = scanBubbleSize;
             }
-            SetScanAction(!RakuGemini.Available(ResolveApiKey()));
+            string key = ResolveApiKey();
+            _needsKey = string.IsNullOrWhiteSpace(key);
+            RefreshScanLabel();
             if (mascotBubble != null && !_isScanning)
             {
-                if (_offerChat) mascotBubble.ShowMessage("Scan belum tersedia. Buka Chat dan ketik nama barangnya, ya.");
+                string problem = RakuGemini.CheckAccess(key);
+                if (problem != null) mascotBubble.ShowMessage(problem);
                 else if (showGreetingIfVisible) mascotBubble.ShowMessage("Arahkan kamera ke satu barang. Ketuk Pindai Sampah untuk mengirim fotonya.");
                 else mascotBubble.SetVisible(true);
             }
@@ -434,6 +445,8 @@ public class WasteScanController : MonoBehaviour
             else
             {
                 EnsureRakuAttached();
+                if (_activeMascotAnim != null && (!_playedEntry || returningToChat))
+                    _activeMascotAnim.FollowCamera(arCamera);
                 if (_activeMascotAnim != null && !_playedEntry)
                 {
                     _playedEntry = true;
@@ -445,13 +458,7 @@ public class WasteScanController : MonoBehaviour
             }
         }
 
-                if (_activeMascotAnim != null && (!_playedEntry || returningToChat))
-                    _activeMascotAnim.FollowCamera(arCamera);
-        if (hudController != null)
-            hudController.SetStatus(isScan ? (_offerChat ? RakuGemini.LocalStatus : "Mode Scan")
-                : "Raku siap membantu");
-
-        _hud?.Refresh(isScan, _isArMascotSpawned, _offerChat);
+        _hud?.Refresh(isScan, _isArMascotSpawned, _needsKey);
         RefreshSpawnLabel();
     }
 
@@ -461,25 +468,28 @@ public class WasteScanController : MonoBehaviour
             spawnToggleLabel.text = _isArMascotSpawned ? "Sembunyikan" : "Panggil Raku";
     }
 
-    private void SetScanAction(bool offerChat)
+    private void RefreshAfterKeyChange()
     {
-        _offerChat = offerChat;
-        if (_scanLabel != null) _scanLabel.text = offerChat ? "Buka Chat" : "Pindai Sampah";
+        if (!InChat) ApplyModeState(ScanModeState.ScanFraming, true);
+    }
+
+    private void RefreshScanLabel()
+    {
+        if (_scanLabel != null) _scanLabel.text = _needsKey ? "Pengaturan" : "Pindai Sampah";
     }
 
     // ScanAction
     public void OnScanButtonClicked()
     {
-        if (_isScanning || _hiding) return;
+        if (_isScanning || _hiding || SettingsOpen) return;
         if (_currentState != ScanModeState.ScanFraming) ApplyModeState(ScanModeState.ScanFraming, false);
 
         string key = ResolveApiKey();
-        if (_offerChat || !RakuGemini.Available(key))
+        string problem = RakuGemini.CheckAccess(key);
+        if (problem != null)
         {
-            ApplyModeState(ScanModeState.ChatIdle, false);
-            EnsureSpawnedForChat();
-            if (ActiveMascotAnim != null) ActiveMascotAnim.SetState(MascotAnimationController.State.Listen);
-            ShowScanResult("Ketik nama barangnya di sini, misalnya baterai bekas.", RakuGemini.LocalStatus);
+            ShowBubbleMessage(problem);
+            if (string.IsNullOrWhiteSpace(key)) _hud?.OpenSettings();
             return;
         }
 
@@ -521,7 +531,7 @@ public class WasteScanController : MonoBehaviour
             byte[] jpeg = capture.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? capture.Result : null;
             if (jpeg == null || jpeg.Length == 0)
             {
-                ShowScanResult("Foto belum bisa diambil. Coba lagi atau ketik nama barang di Chat.", "Coba lagi");
+                ShowScanResult("Gagal mengambil foto kamera AR. Coba pindai lagi.", "Coba lagi");
                 yield break;
             }
 
@@ -533,8 +543,6 @@ public class WasteScanController : MonoBehaviour
             var item = RakuWasteGuide.FromScan(id);
             if (string.IsNullOrEmpty(id))
             {
-                SetScanAction(true);
-                _hud?.Refresh(true, _isArMascotSpawned, true);
                 ShowScanResult("Scan belum tersedia. Buka Chat dan ketik nama barangnya, ya.", RakuGemini.LocalStatus);
             }
             else if (item == null)
@@ -578,7 +586,8 @@ public class WasteScanController : MonoBehaviour
     private void SetControlsInteractable(bool interactable)
     {
         _hud?.SetInteractable(interactable);
-        if (_scanLabel != null) _scanLabel.text = !interactable ? "Memindai..." : _offerChat ? "Buka Chat" : "Pindai Sampah";
+        if (interactable) RefreshScanLabel();
+        else if (_scanLabel != null) _scanLabel.text = "Memindai...";
         if (scanButton != null) scanButton.interactable = interactable;
         if (modeSwitchButton != null) modeSwitchButton.interactable = interactable;
         if (spawnToggleButton != null) spawnToggleButton.interactable = interactable;
