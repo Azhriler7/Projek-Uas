@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,7 +13,7 @@ public static class MascotModelAttacher
     private const string TextureResourcePath = "Mascot/raku";
     private const string ControllerResourcePath = "Mascot/MascotAnimator";
     private const string ModelRootName = "MascotModel";
-    private const float TargetHeightMeters = 0.33f;
+    internal const float TargetHeightMeters = 0.33f;
 
     // Satu-satunya Raku yang hidup di scene. Jalur Ground Plane dan
     // tombol Spawn Maskot memakai instance yang sama, jadi tap atau
@@ -42,16 +43,16 @@ public static class MascotModelAttacher
         return Quaternion.LookRotation(toCamera.normalized, Vector3.up);
     }
 
-    public static MascotAnimationController Attach(GameObject mascotRoot)
+    public static MascotAnimationController Attach(GameObject mascotRoot, bool useHud = false)
     {
         if (mascotRoot == null) return null;
 
-        ResizeBubble(mascotRoot);
+        if (!useHud) ResizeBubble(mascotRoot);
 
         Transform existing = mascotRoot.transform.Find(ModelRootName);
         if (existing != null)
         {
-            SetLayerRecursively(existing.gameObject, mascotRoot.layer);
+            SetModelLayer(existing, mascotRoot.layer);
             return existing.GetComponent<MascotAnimationController>();
         }
 
@@ -70,17 +71,17 @@ public static class MascotModelAttacher
         model.transform.localRotation = Quaternion.identity;
         model.transform.localScale = Vector3.one;
 
-        // Samakan layer model dengan parent-nya (misal Layer UI untuk UICamera di Mode Scan)
-        SetLayerRecursively(model, mascotRoot.layer);
-
+        SetModelLayer(model.transform, mascotRoot.layer);
         ApplyAtlasMaterial(model);
         Normalize(model.transform, mascotRoot.transform);
 
-        // Model berhasil dipasang, sembunyikan semua mesh placeholder lama.
-        for (int i = 0; i < mascotRoot.transform.childCount; i++)
+        // Model berhasil dipasang, semua placeholder bawaan prefab
+        // disembunyikan (kubus lama maupun robot dari main), yang
+        // tampil hanya Raku dan bubble kita.
+        foreach (Transform child in mascotRoot.transform)
         {
-            Transform child = mascotRoot.transform.GetChild(i);
-            if (child.name == ModelRootName || child.name == "BubbleCanvas") continue;
+            if (child.name == ModelRootName) continue;
+            if (!useHud && child.name == "BubbleCanvas") continue;
             child.gameObject.SetActive(false);
         }
 
@@ -102,24 +103,23 @@ public static class MascotModelAttacher
                 "Tools > Mascot > Rebuild Animator Controller.");
         }
         animator.applyRootMotion = false;
-        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
 
         MascotAnimationController wrapper =
             model.GetComponent<MascotAnimationController>();
         if (wrapper == null)
             wrapper = model.AddComponent<MascotAnimationController>();
         wrapper.Bind(animator);
-        wrapper.PlayEntry(mascotRoot.transform, Resources.Load<Texture2D>(TextureResourcePath));
+        if (!useHud) wrapper.PlayEntry(mascotRoot.transform, Resources.Load<Texture2D>(TextureResourcePath));
 
         return wrapper;
     }
 
-    private static void SetLayerRecursively(GameObject obj, int layer)
+    private static void SetModelLayer(Transform model, int layer)
     {
-        if (obj == null) return;
-        obj.layer = layer;
-        foreach (Transform child in obj.transform)
-            SetLayerRecursively(child.gameObject, layer);
+        model.gameObject.layer = layer;
+        for (int i = 0; i < model.childCount; i++)
+            SetModelLayer(model.GetChild(i), layer);
     }
 
     // Bubble digambar prosedural oleh MascotBubble sebagai satu
@@ -128,7 +128,7 @@ public static class MascotModelAttacher
     private static void ResizeBubble(GameObject mascotRoot)
     {
         Transform bubbleCanvas = mascotRoot.transform.Find("BubbleCanvas");
-        if (bubbleCanvas == null) return;
+        if (bubbleCanvas == null) bubbleCanvas = CreateBubbleCanvas(mascotRoot);
 
         bubbleCanvas.localScale = new Vector3(0.0009f, 0.0009f, 0.0009f);
 
@@ -165,6 +165,41 @@ public static class MascotModelAttacher
             textRect.offsetMax = new Vector2(-32f, -16f);
             textRect.SetAsLastSibling();
         }
+    }
+
+    // Prefab dari main tidak punya BubbleCanvas, jadi bubble kita
+    // dibuat runtime: canvas world-space, BubbleRoot dengan mesh UI
+    // dari MascotBubble, teks TMP, dan komponen MascotBubble.
+    private static Transform CreateBubbleCanvas(GameObject mascotRoot)
+    {
+        GameObject canvasObject = new GameObject(
+            "BubbleCanvas", typeof(RectTransform), typeof(Canvas));
+        canvasObject.transform.SetParent(mascotRoot.transform, false);
+        Canvas canvas = canvasObject.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+
+        GameObject rootObject = new GameObject(
+            "BubbleRoot", typeof(RectTransform), typeof(Image));
+        rootObject.transform.SetParent(canvasObject.transform, false);
+        RectTransform rootRect = rootObject.GetComponent<RectTransform>();
+        rootRect.anchorMin = Vector2.zero;
+        rootRect.anchorMax = Vector2.one;
+        rootRect.offsetMin = Vector2.zero;
+        rootRect.offsetMax = Vector2.zero;
+        rootObject.GetComponent<Image>().raycastTarget = false;
+
+        GameObject textObject = new GameObject(
+            "BubbleText", typeof(RectTransform), typeof(TextMeshProUGUI));
+        textObject.transform.SetParent(rootObject.transform, false);
+        TextMeshProUGUI text = textObject.GetComponent<TextMeshProUGUI>();
+        text.fontSize = 32f;
+        text.color = new Color32(43, 33, 24, 255);
+        text.alignment = TextAlignmentOptions.Center;
+        text.raycastTarget = false;
+
+        MascotBubble bubble = rootObject.AddComponent<MascotBubble>();
+        bubble.BindRuntime(rootObject, text);
+        return canvasObject.transform;
     }
 
     private static Sprite LoadSprite(string resourcePath)
@@ -217,6 +252,12 @@ public static class MascotModelAttacher
         return null;
     }
 
+    // Atlas tekstur Raku dipasang sebagai Base Map material URP Unlit.
+    // Atlasnya sudah punya shading bawaan, sedangkan normal FBX ini
+    // menghadap ke dalam di Unity sehingga material Lit membuatnya
+    // jadi siluet hitam (sudah dites di Unity 6). Unlit membuat Raku
+    // terbaca jelas di AR dan konsisten di Unity 2022 maupun 6.
+    // Dibuat saat runtime supaya tidak perlu file .mat hasil Unity 6.
     private static void ApplyAtlasMaterial(GameObject model)
     {
         Texture2D atlas = Resources.Load<Texture2D>(TextureResourcePath);
@@ -239,9 +280,16 @@ public static class MascotModelAttacher
             material.SetFloat("_Smoothness", 0.25f);
 
         foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
+        {
             renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
     }
 
+    // Tinggi model sumber sekitar 1,15 meter. Normalisasi di sini membuat
+    // Raku tampil sekitar 33 cm di AR, kaki di titik root, sama di
+    // Unity 2022 dan Unity 6.
     private static void Normalize(Transform model, Transform root)
     {
         Bounds bounds;
@@ -251,14 +299,7 @@ public static class MascotModelAttacher
         float scaleFactor = TargetHeightMeters / bounds.size.y;
         model.localScale = model.localScale * scaleFactor;
 
-        if (!TryGetLocalBounds(model, root, out bounds))
-            return;
-
-        Vector3 offset = model.localPosition;
-        offset.x -= bounds.center.x;
-        offset.y -= bounds.min.y;
-        offset.z -= bounds.center.z;
-        model.localPosition = offset;
+        model.localPosition = -scaleFactor * new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
     }
 
     private static bool TryGetLocalBounds(Transform model, Transform root, out Bounds localBounds)
@@ -268,30 +309,39 @@ public static class MascotModelAttacher
 
         foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
         {
-            Bounds worldBounds = renderer.bounds;
-            Vector3 min = worldBounds.min;
-            Vector3 max = worldBounds.max;
+            // Pakai ruang lokal agar arah kamera dan rotasi anchor tidak mengubah tinggi.
+            Bounds bounds = renderer.localBounds;
+            if (renderer is SkinnedMeshRenderer skin)
+            {
+                var pose = new Mesh();
+                skin.BakeMesh(pose);
+                pose.RecalculateBounds();
+                bounds = pose.bounds;
+                Object.Destroy(pose);
+            }
+            Vector3 min = bounds.min;
+            Vector3 max = bounds.max;
 
             for (int x = 0; x < 2; x++)
-                for (int y = 0; y < 2; y++)
-                    for (int z = 0; z < 2; z++)
-                    {
-                        Vector3 corner = new Vector3(
-                            x == 0 ? min.x : max.x,
-                            y == 0 ? min.y : max.y,
-                            z == 0 ? min.z : max.z);
-                        Vector3 localCorner = root.InverseTransformPoint(corner);
+            for (int y = 0; y < 2; y++)
+            for (int z = 0; z < 2; z++)
+            {
+                Vector3 corner = new Vector3(
+                    x == 0 ? min.x : max.x,
+                    y == 0 ? min.y : max.y,
+                    z == 0 ? min.z : max.z);
+                Vector3 localCorner = root.InverseTransformPoint(renderer.transform.TransformPoint(corner));
 
-                        if (!hasBounds)
-                        {
-                            localBounds = new Bounds(localCorner, Vector3.zero);
-                            hasBounds = true;
-                        }
-                        else
-                        {
-                            localBounds.Encapsulate(localCorner);
-                        }
-                    }
+                if (!hasBounds)
+                {
+                    localBounds = new Bounds(localCorner, Vector3.zero);
+                    hasBounds = true;
+                }
+                else
+                {
+                    localBounds.Encapsulate(localCorner);
+                }
+            }
         }
 
         return hasBounds;

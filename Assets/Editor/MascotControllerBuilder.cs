@@ -43,7 +43,8 @@ public static class MascotControllerBuilder
         Dictionary<string, AnimationClip> clips = LoadClips();
         foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetsAtPath(EntryPath))
         {
-            if (asset is AnimationClip clip && clip.name.EndsWith("|Entry", StringComparison.Ordinal))
+            if (asset is AnimationClip clip && !clip.name.StartsWith("__preview__", StringComparison.Ordinal) &&
+                clip.name.EndsWith("|Entry", StringComparison.Ordinal))
                 clips["Entry"] = clip;
         }
         if (!clips.ContainsKey("Entry"))
@@ -57,7 +58,15 @@ public static class MascotControllerBuilder
         AnimatorController existing =
             AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
         if (existing != null && !forceRebuild && ControllerLooksComplete(existing))
+        {
+            if (clips.TryGetValue("Entry", out AnimationClip entry) &&
+                EnsureExit(existing.layers[0].stateMachine, entry))
+            {
+                EditorUtility.SetDirty(existing);
+                AssetDatabase.SaveAssets();
+            }
             return;
+        }
 
         if (existing != null)
             AssetDatabase.DeleteAsset(ControllerPath);
@@ -83,9 +92,10 @@ public static class MascotControllerBuilder
             states[clipName] = state;
         }
 
-        if (states.ContainsKey("Entry"))
-            stateMachine.defaultState = states["Entry"];
-        else if (states.ContainsKey("Idle"))
+        if (clips.TryGetValue("Entry", out AnimationClip entryClip))
+            EnsureExit(stateMachine, entryClip);
+
+        if (states.ContainsKey("Idle"))
             stateMachine.defaultState = states["Idle"];
 
         // Transisi sekali main: masuk tanpa exit time, balik ke Idle
@@ -112,14 +122,28 @@ public static class MascotControllerBuilder
         Debug.Log("[Mascot] Animator Controller Raku dibuat di " + ControllerPath);
     }
 
+    // Kecepatan negatif hanya untuk state ini. Animasi berhenti di pose bawah
+    // sampai pengelola AR menyembunyikan root, tanpa transisi kembali ke Idle.
+    private static bool EnsureExit(AnimatorStateMachine machine, AnimationClip entry)
+    {
+        foreach (var child in machine.states)
+            if (child.state.name == "Burrow") return false;
+        AnimatorState exit = machine.AddState("Burrow");
+        exit.motion = entry;
+        exit.speed = -1.7f;
+        return true;
+    }
+
     private static bool ControllerLooksComplete(AnimatorController controller)
     {
         if (controller.layers.Length == 0) return false;
         AnimatorStateMachine stateMachine = controller.layers[0].stateMachine;
+        // Scan memakai controller yang sama. Entry hanya diputar setelah material siap.
+        if (stateMachine.defaultState == null || stateMachine.defaultState.name != "Idle") return false;
         if (stateMachine.states.Length < ClipNames.Length) return false;
         foreach (ChildAnimatorState child in stateMachine.states)
         {
-            if (child.state.motion == null) return false;
+            if (child.state.motion == null || child.state.motion.name.StartsWith("__preview__", StringComparison.Ordinal)) return false;
         }
         return true;
     }

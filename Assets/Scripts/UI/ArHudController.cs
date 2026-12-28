@@ -17,6 +17,7 @@ public class ArHudController : MonoBehaviour
     {
         if (!_bound && backButton != null)
         {
+            backButton.gameObject.SetActive(Application.CanStreamedLevelBeLoaded(mainMenuSceneName));
             backButton.onClick.AddListener(ReturnToMainMenu);
             _bound = true;
         }
@@ -41,7 +42,7 @@ public class ArHudController : MonoBehaviour
         int todayPoints = 0;
         LocalPointsManager pm = LocalPointsManager.EnsureInstance();
         if (pm != null) todayPoints = pm.TodayPoints;
-        if (pointsText != null) pointsText.text = $"{todayPoints} Poin";
+        if (pointsText != null) pointsText.text = todayPoints.ToString();
     }
 
     public void SetStatus(string status)
